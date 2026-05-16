@@ -2,6 +2,18 @@
 
 A Model Context Protocol server that provides MySQL database schema inspection tools via stdio transport.
 
+Requires Node.js 18+.
+
+## Install
+
+```bash
+npm install
+npm run build
+npm install -g .
+```
+
+This makes `mysql-schema-mcp-server` available globally on your PATH.
+
 ## Configuration
 
 Settings are loaded with the following priority (highest first):
@@ -10,11 +22,37 @@ Settings are loaded with the following priority (highest first):
 2. `./.env` — project-local overrides
 3. `~/.mysql-schema-mcp-server/.env` — global defaults
 
-Supported variables:
+You can also point to a custom env file via `MYSQL_ENV`:
 
-- `MYSQL_HOST` - MySQL host (default: `localhost`)
-- `MYSQL_USER` - MySQL user (default: `root`)
-- `MYSQL_PASSWORD` - MySQL password
+```bash
+export MYSQL_ENV=/path/to/custom.env
+```
+
+### Example `.env` file
+
+```ini
+# ~/.mysql-schema-mcp-server/.env
+MYSQL_HOST=localhost
+MYSQL_USER=root
+MYSQL_PASSWORD=your_password
+# MYSQL_SSL=true
+# MYSQL_CONNECTION_LIMIT=3
+# MYSQL_IDLE_TIMEOUT_MS=300000
+```
+
+> **Security note:** Prefer the global `.env` file or environment variables over hardcoding passwords in your opencode config.
+
+### Supported variables
+
+| Variable | Default | Description |
+|---|---|---|
+| `MYSQL_HOST` | `localhost` | MySQL host |
+| `MYSQL_USER` | — | MySQL user |
+| `MYSQL_PASSWORD` | — | MySQL password |
+| `MYSQL_SSL` | `false` | Enable TLS for MySQL connection (`true` uses default SSL) |
+| `MYSQL_CONNECTION_LIMIT` | `3` | Max connections in the pool |
+| `MYSQL_IDLE_TIMEOUT_MS` | `300000` (5 min) | Close idle pool after this duration (min 10s, max 24h) |
+| `MYSQL_ENV` | — | Path to a custom `.env` file |
 
 ## Usage with opencode
 
@@ -25,28 +63,44 @@ Add to your opencode config:
   "mcpServers": {
     "mysql-schema": {
       "type": "local",
-      "command": ["node", "/path/to/mysql-schema-mcp-server/dist/server.cjs"],
+      "command": ["mysql-schema-mcp-server"],
       "environment": {
         "MYSQL_HOST": "localhost",
-        "MYSQL_USER": "root",
-        "MYSQL_PASSWORD": "your_password"
+        "MYSQL_USER": "root"
       }
     }
   }
 }
 ```
 
-## Build
+Or point directly at the built file:
 
-```bash
-npm install
-npm run build
+```json
+{
+  "mcpServers": {
+    "mysql-schema": {
+      "type": "local",
+      "command": ["node", "/path/to/mysql-schema-mcp-server/dist/server.cjs"],
+      "environment": {
+        "MYSQL_HOST": "localhost",
+        "MYSQL_USER": "root"
+      }
+    }
+  }
+}
 ```
-
-The built binary will be at `dist/server.cjs`.
 
 ## Tools
 
-- **show_databases** - List all databases on the MySQL server
-- **show_tables** - List all tables in a specific database (requires `database`)
-- **show_create_table** - Show the CREATE TABLE statement for a specific table (requires `table`, supports `database.table` format)
+- **show_databases** — List all databases on the MySQL server
+- **show_tables** — List all tables in a specific database (requires `database`)
+- **show_create_table** — Show the CREATE TABLE statement for a specific table (requires `table`, supports `database.table` format)
+
+## Development
+
+```bash
+npm run dev     # run with tsx (hot reload)
+npm run build   # bundle with esbuild
+npm run lint    # type-check with tsc
+npm test        # run tests with vitest
+```
