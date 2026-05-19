@@ -66,8 +66,8 @@ export function getPool(): mysql.Pool {
       connectionLimit,
       ssl: buildSslConfig(),
     });
+    poolGeneration++;
   }
-  poolGeneration++;
   scheduleIdleClose();
   return pool;
 }

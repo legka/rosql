@@ -26,7 +26,7 @@ Issues triaged from crew review + security review. Priorities:
 - [ ] **SQL identifiers should use `mysql.escapeId()` not manual backticks** `server.ts:151,161`
   `SHOW TABLES FROM \`${database}\`` and the `split('.').map(p => \`\`${p}\`\`).join('.')` for `show_create_table` use manual backtick wrapping. Defense-in-depth: replace with `db.escapeId(database)` / `db.escapeId(table)` (mysql2 supports this). Current validation is the first line of defense and should stay; escapeId is the second.
 
-- [ ] **`getPool` is not concurrency-safe** `server.ts:43-57`
+- [x] **`getPool` is not concurrency-safe** `server.ts:43-57`
   Two concurrent async callers both observe `pool === null`, both call `mysql.createPool`, both increment `poolGeneration`, and the first pool is orphaned with no `end()` call. Pool creation in mysql2 is synchronous — a synchronous check-and-assign is sufficient but the current double-bump of `poolGeneration` also breaks the timer guard. Serialize pool creation.
 
 - [ ] **`arguments?.database as string` coerces `undefined` to `"undefined"`** `server.ts:148`

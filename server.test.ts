@@ -246,11 +246,30 @@ describe("pool lifecycle with fake timers", () => {
     expect(clearSpy).toHaveBeenCalled();
   });
 
-  it("getPool increments generation counter", async () => {
+  it("getPool increments generation counter only on first call", async () => {
     const mod = await import("./server.js");
     const gen = mod.poolGeneration;
     mod.getPool();
     expect(mod.poolGeneration).toBe(gen + 1);
+    mod.getPool();
+    expect(mod.poolGeneration).toBe(gen + 1); // reuse — no extra increment
+  });
+
+  it("getPool returns the same pool and calls createPool once", async () => {
+    vi.resetModules();
+    const createPoolSpy = vi.fn().mockReturnValue({
+      end: vi.fn().mockResolvedValue(undefined),
+    });
+    vi.doMock("mysql2/promise", () => ({ default: { createPool: createPoolSpy } }));
+    vi.stubEnv("NODE_ENV", "test");
+    vi.stubEnv("MYSQL_USER", "testuser");
+    vi.stubEnv("MYSQL_PASSWORD", "testpass");
+    const mod = await import("./server.js");
+    const p1 = mod.getPool();
+    const p2 = mod.getPool();
+    expect(p1).toBe(p2);
+    expect(createPoolSpy).toHaveBeenCalledTimes(1);
+    vi.doUnmock("mysql2/promise");
   });
 
   it("timer fired after idle closes pool", async () => {
@@ -263,19 +282,29 @@ describe("pool lifecycle with fake timers", () => {
     expect(mod.pool).toBeNull();
   });
 
-  it("generation counter prevents stale timer from closing new pool", async () => {
-    const mod = await import("./server.js");
-    mod.getPool();
-    expect(mod.pool).not.toBeNull();
-
+  it("generation counter prevents epoch-1 timer from closing epoch-2 pool", async () => {
     const spy = vi.spyOn(globalThis, "setTimeout");
-    mod.getPool();
-    const timerCb = spy.mock.calls[spy.mock.calls.length - 1]?.[0] as () => void;
-    expect(timerCb).toBeDefined();
+    const mod = await import("./server.js");
 
+    // Epoch 1: create pool, capture its timer callback before it fires
     mod.getPool();
+    const epoch1Cb = spy.mock.calls[spy.mock.calls.length - 1]?.[0] as () => void;
+    expect(epoch1Cb).toBeDefined();
+    expect(mod.poolGeneration).toBe(1);
 
-    timerCb();
+    // Let epoch-1 timer fire naturally → pool closes
+    vi.advanceTimersByTime(30_001);
+    await vi.runAllTimersAsync();
+    expect(mod.pool).toBeNull();
+
+    // Epoch 2: new pool created, generation advances
+    mod.getPool();
+    expect(mod.poolGeneration).toBe(2);
+
+    // Fire epoch-1 callback as if clearTimeout hadn't worked
+    epoch1Cb();
+
+    // Pool must survive: gen(1) !== poolGeneration(2)
     expect(mod.pool).not.toBeNull();
   });
 });
