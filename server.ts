@@ -150,6 +150,10 @@ mcpServer.setRequestHandler(ListToolsRequestSchema, async () => ({
   ],
 }));
 
+function quoteIdentifier(name: string): string {
+  return name.split('.').map(p => `\`${p}\``).join('.');
+}
+
 export async function handleCallTool(request: CallToolRequest) {
   try {
     const db = getPool();
@@ -175,7 +179,7 @@ export async function handleCallTool(request: CallToolRequest) {
         if (typeof table !== "string") throw new McpError(ErrorCode.InvalidParams, "table must be a string");
         const tblErr = validateTableName(table);
         if (tblErr) throw new McpError(ErrorCode.InvalidParams, tblErr);
-        const quoted = table.split('.').map(p => db.escapeId(p)).join('.');
+        const quoted = quoteIdentifier(table);
         const [rows] = await db.query(`SHOW CREATE TABLE ${quoted}`);
         return {
           content: [{ type: "text", text: JSON.stringify(rows, null, 2) }],
