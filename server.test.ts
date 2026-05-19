@@ -138,6 +138,13 @@ describe("parseConnectionLimit", () => {
     expect(parseConnectionLimit("1")).toBe(1);
     expect(parseConnectionLimit("10")).toBe(10);
   });
+
+  it("caps at 100", async () => {
+    const { parseConnectionLimit } = await import("./server.js");
+    expect(parseConnectionLimit("100")).toBe(100);
+    expect(parseConnectionLimit("101")).toBe(100);
+    expect(parseConnectionLimit("99999")).toBe(100);
+  });
 });
 
 describe("pool lifecycle with fake timers", () => {

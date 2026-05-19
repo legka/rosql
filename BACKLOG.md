@@ -10,7 +10,7 @@ Issues triaged from crew review + security review. Priorities:
 
 ## P0 — Blockers
 
-- [ ] **No upper bound on `MYSQL_CONNECTION_LIMIT`** `server.ts:84-88`
+- [x] **No upper bound on `MYSQL_CONNECTION_LIMIT`** `server.ts:84-88`
   `parseConnectionLimit` applies no ceiling. A value of `99999` silently exhausts MySQL server-side connection slots and file descriptors. Apply a documented cap (e.g. 100) mirroring the `IDLE_MAX` pattern.
 
 - [ ] **`CallToolRequestSchema` handler has zero test coverage** `server.ts:137-177`

@@ -17,6 +17,7 @@ dotenv.config({ path: envFile });
 
 const idleTimeoutMs = parseIdleTimeout(process.env.MYSQL_IDLE_TIMEOUT_MS);
 const IDLE_MAX = 86_400_000;
+const CONNECTION_LIMIT_MAX = 100;
 if (idleTimeoutMs > IDLE_MAX) {
   console.error(`MYSQL_IDLE_TIMEOUT_MS capped at ${IDLE_MAX}ms (24h)`);
 }
@@ -84,7 +85,7 @@ export function parseIdleTimeout(raw: string | undefined): number {
 export function parseConnectionLimit(raw: string | undefined): number {
   const num = Number(raw);
   if (!Number.isFinite(num) || num <= 0) return 3;
-  return num;
+  return Math.min(num, CONNECTION_LIMIT_MAX);
 }
 
 const mcpServer = new Server(
