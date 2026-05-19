@@ -1,5 +1,8 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { ErrorCode, McpError } from "@modelcontextprotocol/sdk/types.js";
+import fs from "fs";
+import os from "os";
+import path from "path";
 
 beforeEach(() => {
   vi.unstubAllEnvs();
@@ -145,6 +148,72 @@ describe("parseConnectionLimit", () => {
     expect(parseConnectionLimit("100")).toBe(100);
     expect(parseConnectionLimit("101")).toBe(100);
     expect(parseConnectionLimit("99999")).toBe(100);
+  });
+});
+
+describe("buildSslConfig", () => {
+  beforeEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it("returns undefined when MYSQL_SSL is not set", async () => {
+    const { buildSslConfig } = await import("./server.js");
+    expect(buildSslConfig()).toBeUndefined();
+  });
+
+  it("returns undefined when MYSQL_SSL is not 'true'", async () => {
+    vi.stubEnv("MYSQL_SSL", "false");
+    const { buildSslConfig } = await import("./server.js");
+    expect(buildSslConfig()).toBeUndefined();
+  });
+
+  it("returns ssl object with rejectUnauthorized true by default", async () => {
+    vi.stubEnv("MYSQL_SSL", "true");
+    const { buildSslConfig } = await import("./server.js");
+    const ssl = buildSslConfig() as any;
+    expect(ssl).toBeDefined();
+    expect(ssl.rejectUnauthorized).toBe(true);
+    expect(ssl.ca).toBeUndefined();
+  });
+
+  it("emits warning when no CA and rejectUnauthorized is true", async () => {
+    vi.stubEnv("MYSQL_SSL", "true");
+    const errSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    const { buildSslConfig } = await import("./server.js");
+    buildSslConfig();
+    expect(errSpy).toHaveBeenCalledWith(expect.stringContaining("NOT verified"));
+  });
+
+  it("reads CA file when MYSQL_SSL_CA is set", async () => {
+    const tmpCa = path.join(os.tmpdir(), "test-ca.pem");
+    fs.writeFileSync(tmpCa, "fake-cert-content");
+    try {
+      vi.stubEnv("MYSQL_SSL", "true");
+      vi.stubEnv("MYSQL_SSL_CA", tmpCa);
+      const { buildSslConfig } = await import("./server.js");
+      const ssl = buildSslConfig() as any;
+      expect(ssl.ca.toString()).toBe("fake-cert-content");
+      expect(ssl.rejectUnauthorized).toBe(true);
+    } finally {
+      fs.unlinkSync(tmpCa);
+    }
+  });
+
+  it("sets rejectUnauthorized false when MYSQL_SSL_REJECT_UNAUTHORIZED=false", async () => {
+    vi.stubEnv("MYSQL_SSL", "true");
+    vi.stubEnv("MYSQL_SSL_REJECT_UNAUTHORIZED", "false");
+    const { buildSslConfig } = await import("./server.js");
+    const ssl = buildSslConfig() as any;
+    expect(ssl.rejectUnauthorized).toBe(false);
+  });
+
+  it("does not warn when MYSQL_SSL_REJECT_UNAUTHORIZED is false", async () => {
+    vi.stubEnv("MYSQL_SSL", "true");
+    vi.stubEnv("MYSQL_SSL_REJECT_UNAUTHORIZED", "false");
+    const errSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    const { buildSslConfig } = await import("./server.js");
+    buildSslConfig();
+    expect(errSpy).not.toHaveBeenCalled();
   });
 });
 

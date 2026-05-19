@@ -20,7 +20,7 @@ Issues triaged from crew review + security review. Priorities:
 
 ## P1 — High (security & runtime correctness)
 
-- [ ] **`ssl: {}` does no certificate verification** `server.ts:51`
+- [x] **`ssl: {}` does no certificate verification** `server.ts:51`
   `MYSQL_SSL=true` encrypts the wire but accepts any certificate — trivially MITMable. Add `MYSQL_SSL_CA` and `MYSQL_SSL_REJECT_UNAUTHORIZED` env vars, document that the current `{}` form skips server verification, and update the README env-var table.
 
 - [ ] **SQL identifiers should use `mysql.escapeId()` not manual backticks** `server.ts:151,161`

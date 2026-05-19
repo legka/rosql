@@ -36,6 +36,8 @@ MYSQL_HOST=localhost
 MYSQL_USER=root
 MYSQL_PASSWORD=your_password
 # MYSQL_SSL=true
+# MYSQL_SSL_CA=/etc/ssl/mysql-ca.pem
+# MYSQL_SSL_REJECT_UNAUTHORIZED=true
 # MYSQL_CONNECTION_LIMIT=3
 # MYSQL_IDLE_TIMEOUT_MS=300000
 ```
@@ -49,8 +51,10 @@ MYSQL_PASSWORD=your_password
 | `MYSQL_HOST` | `localhost` | MySQL host |
 | `MYSQL_USER` | — | MySQL user |
 | `MYSQL_PASSWORD` | — | MySQL password |
-| `MYSQL_SSL` | `false` | Enable TLS for MySQL connection (`true` uses default SSL) |
-| `MYSQL_CONNECTION_LIMIT` | `3` | Max connections in the pool |
+| `MYSQL_SSL` | `false` | Enable TLS (`true` encrypts the wire; **without `MYSQL_SSL_CA` the server certificate is NOT verified**) |
+| `MYSQL_SSL_CA` | — | Path to CA certificate file for server certificate verification |
+| `MYSQL_SSL_REJECT_UNAUTHORIZED` | `true` | Set to `false` to allow unverified server certificates (insecure; explicit opt-in) |
+| `MYSQL_CONNECTION_LIMIT` | `3` | Max connections in the pool (capped at 100) |
 | `MYSQL_IDLE_TIMEOUT_MS` | `300000` (5 min) | Close idle pool after this duration (min 10s, max 24h) |
 | `MYSQL_ENV` | — | Path to a custom `.env` file |
 

@@ -9,6 +9,7 @@ import {
 } from "@modelcontextprotocol/sdk/types.js";
 import mysql from "mysql2/promise";
 import dotenv from "dotenv";
+import fs from "fs";
 import os from "os";
 import path from "path";
 
@@ -40,7 +41,20 @@ export function scheduleIdleClose() {
   }, Math.min(idleTimeoutMs, IDLE_MAX));
 }
 
-const sslEnabled = process.env.MYSQL_SSL === "true";
+export function buildSslConfig(): object | undefined {
+  if (process.env.MYSQL_SSL !== "true") return undefined;
+  const caPath = process.env.MYSQL_SSL_CA;
+  const rejectUnauthorized = process.env.MYSQL_SSL_REJECT_UNAUTHORIZED !== "false";
+  if (!caPath && rejectUnauthorized) {
+    console.error(
+      "MYSQL_SSL=true without MYSQL_SSL_CA: wire is encrypted but server certificate is NOT verified"
+    );
+  }
+  return {
+    ca: caPath ? fs.readFileSync(caPath) : undefined,
+    rejectUnauthorized,
+  };
+}
 
 export function getPool(): mysql.Pool {
   if (!pool) {
@@ -50,7 +64,7 @@ export function getPool(): mysql.Pool {
       user: process.env.MYSQL_USER,
       password: process.env.MYSQL_PASSWORD,
       connectionLimit,
-      ssl: sslEnabled ? {} : undefined,
+      ssl: buildSslConfig(),
     });
   }
   poolGeneration++;
