@@ -1,3 +1,6 @@
+import fs from "fs";
+import os from "os";
+import path from "path";
 import { Server } from "@modelcontextprotocol/sdk/server/index.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import {
@@ -9,36 +12,32 @@ import {
 } from "@modelcontextprotocol/sdk/types.js";
 import mysql from "mysql2/promise";
 import dotenv from "dotenv";
-import fs from "fs";
-import os from "os";
-import path from "path";
 
-const envFile = process.env.MYSQL_ENV
-  || path.join(os.homedir(), ".mysql-schema-mcp-server", ".env");
+const envFile = process.env.MYSQL_ENV || path.join(os.homedir(), ".mysql-schema-mcp-server", ".env");
 dotenv.config({ path: envFile });
 
-const idleTimeoutMs = parseIdleTimeout(process.env.MYSQL_IDLE_TIMEOUT_MS);
-const IDLE_MAX = 86_400_000;
+const IDLE_MAX = 86_400_000; // 24 h in ms
 const CONNECTION_LIMIT_MAX = 100;
-if (idleTimeoutMs > IDLE_MAX) {
-  console.error(`MYSQL_IDLE_TIMEOUT_MS capped at ${IDLE_MAX}ms (24h)`);
-}
+const idleTimeoutMs = Math.min(parseIdleTimeout(process.env.MYSQL_IDLE_TIMEOUT_MS), IDLE_MAX);
 
 export let pool: mysql.Pool | null = null;
 let idleTimer: ReturnType<typeof setTimeout> | null = null;
 export let poolGeneration = 0;
+let shuttingDown = false;
 
 export function scheduleIdleClose() {
   if (idleTimer) clearTimeout(idleTimer);
   const gen = poolGeneration;
   idleTimer = setTimeout(() => {
-    if (gen !== poolGeneration) return;
+    if (gen !== poolGeneration || shuttingDown) return;
     const old = pool;
     pool = null;
     if (old) {
-      old.end().catch(() => {});
+      old.end().catch((e) => {
+        console.error("pool.end() failed:", e instanceof Error ? e.message : String(e));
+      });
     }
-  }, Math.min(idleTimeoutMs, IDLE_MAX));
+  }, idleTimeoutMs);
 }
 
 export function buildSslConfig(): object | undefined {
@@ -61,6 +60,7 @@ export function getPool(): mysql.Pool {
     const connectionLimit = parseConnectionLimit(process.env.MYSQL_CONNECTION_LIMIT);
     pool = mysql.createPool({
       host: process.env.MYSQL_HOST || "localhost",
+      port: Number(process.env.MYSQL_PORT) || 3306,
       user: process.env.MYSQL_USER,
       password: process.env.MYSQL_PASSWORD,
       connectionLimit,
@@ -72,10 +72,10 @@ export function getPool(): mysql.Pool {
   return pool;
 }
 
-export const NAME_RE = /^[a-zA-Z0-9_]+$/;
-export const TABLE_RE = /^[a-zA-Z0-9_]+(\.[a-zA-Z0-9_]+)?$/;
-export const NAME_MAX = 64;
-export const TABLE_MAX = 128;
+const NAME_RE = /^[a-zA-Z0-9_]+$/;
+const TABLE_RE = /^[a-zA-Z0-9_]+(\.[a-zA-Z0-9_]+)?$/;
+const NAME_MAX = 64;
+const TABLE_MAX = 128;
 
 export function validateDatabaseName(name: string): string | null {
   if (!name) return "Database name required";
@@ -161,19 +161,21 @@ export async function handleCallTool(request: CallToolRequest) {
         };
       }
       case "show_tables": {
-        const database = request.params.arguments?.database as string;
+        const database = request.params.arguments?.database;
+        if (typeof database !== "string") throw new McpError(ErrorCode.InvalidParams, "database must be a string");
         const dbErr = validateDatabaseName(database);
         if (dbErr) throw new McpError(ErrorCode.InvalidParams, dbErr);
-        const [rows] = await db.query(`SHOW TABLES FROM \`${database}\``);
+        const [rows] = await db.query(`SHOW TABLES FROM ${db.escapeId(database)}`);
         return {
           content: [{ type: "text", text: JSON.stringify(rows, null, 2) }],
         };
       }
       case "show_create_table": {
-        const table = request.params.arguments?.table as string;
+        const table = request.params.arguments?.table;
+        if (typeof table !== "string") throw new McpError(ErrorCode.InvalidParams, "table must be a string");
         const tblErr = validateTableName(table);
         if (tblErr) throw new McpError(ErrorCode.InvalidParams, tblErr);
-        const quoted = table.split('.').map(p => `\`${p}\``).join('.');
+        const quoted = table.split('.').map(p => db.escapeId(p)).join('.');
         const [rows] = await db.query(`SHOW CREATE TABLE ${quoted}`);
         return {
           content: [{ type: "text", text: JSON.stringify(rows, null, 2) }],
@@ -182,9 +184,9 @@ export async function handleCallTool(request: CallToolRequest) {
       default:
         throw new McpError(ErrorCode.MethodNotFound, "Unknown tool");
     }
-  } catch (error: any) {
+  } catch (error: unknown) {
     if (error instanceof McpError) throw error;
-    console.error("Database error:", error);
+    console.error("Database error:", error instanceof Error ? error.message : String(error));
     return {
       content: [{ type: "text", text: "An internal database error occurred" }],
       isError: true,
@@ -199,8 +201,6 @@ async function main() {
   await mcpServer.connect(transport);
   console.error("MySQL Schema MCP Server running on stdio");
 }
-
-let shuttingDown = false;
 
 export async function shutdown() {
   if (shuttingDown) return;

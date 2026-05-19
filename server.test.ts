@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
+import { describe, it, expect, beforeAll, beforeEach, afterEach, vi } from "vitest";
 import { ErrorCode, McpError } from "@modelcontextprotocol/sdk/types.js";
 import fs from "fs";
 import os from "os";
@@ -10,8 +10,10 @@ beforeEach(() => {
 });
 
 describe("validateDatabaseName", () => {
-  it("accepts valid names", async () => {
-    const { validateDatabaseName } = await import("./server.js");
+  let validateDatabaseName: (typeof import("./server.js"))["validateDatabaseName"];
+  beforeAll(async () => { ({ validateDatabaseName } = await import("./server.js")); });
+
+  it("accepts valid names", () => {
     expect(validateDatabaseName("mydb")).toBeNull();
     expect(validateDatabaseName("my_db")).toBeNull();
     expect(validateDatabaseName("db123")).toBeNull();
@@ -19,19 +21,16 @@ describe("validateDatabaseName", () => {
     expect(validateDatabaseName("a".repeat(64))).toBeNull();
   });
 
-  it("rejects empty/undefined input", async () => {
-    const { validateDatabaseName } = await import("./server.js");
+  it("rejects empty/undefined input", () => {
     expect(validateDatabaseName("")).toBe("Database name required");
     expect(validateDatabaseName(undefined as any)).toBe("Database name required");
   });
 
-  it("rejects names that are too long", async () => {
-    const { validateDatabaseName } = await import("./server.js");
+  it("rejects names that are too long", () => {
     expect(validateDatabaseName("a".repeat(65))).toBe("Database name too long");
   });
 
-  it("rejects names with special characters", async () => {
-    const { validateDatabaseName } = await import("./server.js");
+  it("rejects names with special characters", () => {
     expect(validateDatabaseName("my db")).toBe("Invalid database name");
     expect(validateDatabaseName("my;db")).toBe("Invalid database name");
     expect(validateDatabaseName("my`db")).toBe("Invalid database name");
@@ -43,108 +42,100 @@ describe("validateDatabaseName", () => {
 });
 
 describe("validateTableName", () => {
-  it("accepts bare table names", async () => {
-    const { validateTableName } = await import("./server.js");
+  let validateTableName: (typeof import("./server.js"))["validateTableName"];
+  beforeAll(async () => { ({ validateTableName } = await import("./server.js")); });
+
+  it("accepts bare table names", () => {
     expect(validateTableName("users")).toBeNull();
     expect(validateTableName("my_table")).toBeNull();
     expect(validateTableName("tbl")).toBeNull();
   });
 
-  it("accepts schema.table format", async () => {
-    const { validateTableName } = await import("./server.js");
+  it("accepts schema.table format", () => {
     expect(validateTableName("mydb.users")).toBeNull();
     expect(validateTableName("db1.tbl2")).toBeNull();
     expect(validateTableName("a".repeat(63) + "." + "b".repeat(64))).toBeNull();
   });
 
-  it("rejects empty/undefined input", async () => {
-    const { validateTableName } = await import("./server.js");
+  it("rejects empty/undefined input", () => {
     expect(validateTableName("")).toBe("Table name required");
     expect(validateTableName(undefined as any)).toBe("Table name required");
   });
 
-  it("rejects names that are too long", async () => {
-    const { validateTableName } = await import("./server.js");
+  it("rejects names that are too long", () => {
     expect(validateTableName("a".repeat(129))).toBe("Table name too long");
   });
 
-  it("rejects names with special characters", async () => {
-    const { validateTableName } = await import("./server.js");
+  it("rejects names with special characters", () => {
     expect(validateTableName("my table")).toBe("Invalid table name");
     expect(validateTableName("my`table")).toBe("Invalid table name");
     expect(validateTableName("my;table")).toBe("Invalid table name");
     expect(validateTableName("mydb!users")).toBe("Invalid table name");
   });
 
-  it("rejects tables with more than one dot", async () => {
-    const { validateTableName } = await import("./server.js");
+  it("rejects tables with more than one dot", () => {
     expect(validateTableName("a.b.c")).toBe("Invalid table name");
   });
 });
 
 describe("parseIdleTimeout", () => {
-  it("returns default 300000 for undefined", async () => {
-    const { parseIdleTimeout } = await import("./server.js");
+  let parseIdleTimeout: (typeof import("./server.js"))["parseIdleTimeout"];
+  beforeAll(async () => { ({ parseIdleTimeout } = await import("./server.js")); });
+
+  it("returns default 300000 for undefined", () => {
     expect(parseIdleTimeout(undefined)).toBe(300_000);
   });
 
-  it("returns default for empty string", async () => {
-    const { parseIdleTimeout } = await import("./server.js");
+  it("returns default for empty string", () => {
     expect(parseIdleTimeout("")).toBe(300_000);
   });
 
-  it("returns default for non-numeric", async () => {
-    const { parseIdleTimeout } = await import("./server.js");
+  it("returns default for non-numeric", () => {
     expect(parseIdleTimeout("NaN")).toBe(300_000);
     expect(parseIdleTimeout("hello")).toBe(300_000);
   });
 
-  it("returns default for zero or negative", async () => {
-    const { parseIdleTimeout } = await import("./server.js");
+  it("returns default for zero or negative", () => {
     expect(parseIdleTimeout("0")).toBe(300_000);
     expect(parseIdleTimeout("-100")).toBe(300_000);
   });
 
-  it("enforces minimum of 10000", async () => {
-    const { parseIdleTimeout } = await import("./server.js");
+  it("enforces minimum of 10000", () => {
     expect(parseIdleTimeout("1")).toBe(10_000);
     expect(parseIdleTimeout("5000")).toBe(10_000);
     expect(parseIdleTimeout("9999")).toBe(10_000);
   });
 
-  it("accepts valid values", async () => {
-    const { parseIdleTimeout } = await import("./server.js");
+  it("accepts valid values", () => {
     expect(parseIdleTimeout("30000")).toBe(30_000);
     expect(parseIdleTimeout("300000")).toBe(300_000);
   });
 });
 
 describe("parseConnectionLimit", () => {
-  it("returns default 3 for undefined", async () => {
-    const { parseConnectionLimit } = await import("./server.js");
+  let parseConnectionLimit: (typeof import("./server.js"))["parseConnectionLimit"];
+  beforeAll(async () => { ({ parseConnectionLimit } = await import("./server.js")); });
+
+  it("returns default 3 for undefined", () => {
     expect(parseConnectionLimit(undefined)).toBe(3);
   });
 
-  it("returns default for non-numeric", async () => {
-    const { parseConnectionLimit } = await import("./server.js");
+  it("returns default for non-numeric", () => {
     expect(parseConnectionLimit("NaN")).toBe(3);
     expect(parseConnectionLimit("")).toBe(3);
   });
 
-  it("returns default for zero or negative", async () => {
-    const { parseConnectionLimit } = await import("./server.js");
+  it("returns default for zero or negative", () => {
     expect(parseConnectionLimit("0")).toBe(3);
     expect(parseConnectionLimit("-1")).toBe(3);
   });
 
-  it("accepts valid positive values", async () => {
-    const { parseConnectionLimit } = await import("./server.js");
+  it("accepts valid positive values", () => {
     expect(parseConnectionLimit("1")).toBe(1);
     expect(parseConnectionLimit("10")).toBe(10);
   });
 
-  it("caps at 100", async () => {
-    const { parseConnectionLimit } = await import("./server.js");
+  it("caps at 100", () => {
     expect(parseConnectionLimit("100")).toBe(100);
     expect(parseConnectionLimit("101")).toBe(100);
     expect(parseConnectionLimit("99999")).toBe(100);
@@ -152,45 +143,43 @@ describe("parseConnectionLimit", () => {
 });
 
 describe("buildSslConfig", () => {
+  let buildSslConfig: (typeof import("./server.js"))["buildSslConfig"];
+  beforeAll(async () => { ({ buildSslConfig } = await import("./server.js")); });
+
   beforeEach(() => {
     vi.unstubAllEnvs();
   });
 
-  it("returns undefined when MYSQL_SSL is not set", async () => {
-    const { buildSslConfig } = await import("./server.js");
+  it("returns undefined when MYSQL_SSL is not set", () => {
     expect(buildSslConfig()).toBeUndefined();
   });
 
-  it("returns undefined when MYSQL_SSL is not 'true'", async () => {
+  it("returns undefined when MYSQL_SSL is not 'true'", () => {
     vi.stubEnv("MYSQL_SSL", "false");
-    const { buildSslConfig } = await import("./server.js");
     expect(buildSslConfig()).toBeUndefined();
   });
 
-  it("returns ssl object with rejectUnauthorized true by default", async () => {
+  it("returns ssl object with rejectUnauthorized true by default", () => {
     vi.stubEnv("MYSQL_SSL", "true");
-    const { buildSslConfig } = await import("./server.js");
     const ssl = buildSslConfig() as any;
     expect(ssl).toBeDefined();
     expect(ssl.rejectUnauthorized).toBe(true);
     expect(ssl.ca).toBeUndefined();
   });
 
-  it("emits warning when no CA and rejectUnauthorized is true", async () => {
+  it("emits warning when no CA and rejectUnauthorized is true", () => {
     vi.stubEnv("MYSQL_SSL", "true");
     const errSpy = vi.spyOn(console, "error").mockImplementation(() => {});
-    const { buildSslConfig } = await import("./server.js");
     buildSslConfig();
     expect(errSpy).toHaveBeenCalledWith(expect.stringContaining("NOT verified"));
   });
 
-  it("reads CA file when MYSQL_SSL_CA is set", async () => {
+  it("reads CA file when MYSQL_SSL_CA is set", () => {
     const tmpCa = path.join(os.tmpdir(), "test-ca.pem");
     fs.writeFileSync(tmpCa, "fake-cert-content");
     try {
       vi.stubEnv("MYSQL_SSL", "true");
       vi.stubEnv("MYSQL_SSL_CA", tmpCa);
-      const { buildSslConfig } = await import("./server.js");
       const ssl = buildSslConfig() as any;
       expect(ssl.ca.toString()).toBe("fake-cert-content");
       expect(ssl.rejectUnauthorized).toBe(true);
@@ -199,19 +188,17 @@ describe("buildSslConfig", () => {
     }
   });
 
-  it("sets rejectUnauthorized false when MYSQL_SSL_REJECT_UNAUTHORIZED=false", async () => {
+  it("sets rejectUnauthorized false when MYSQL_SSL_REJECT_UNAUTHORIZED=false", () => {
     vi.stubEnv("MYSQL_SSL", "true");
     vi.stubEnv("MYSQL_SSL_REJECT_UNAUTHORIZED", "false");
-    const { buildSslConfig } = await import("./server.js");
     const ssl = buildSslConfig() as any;
     expect(ssl.rejectUnauthorized).toBe(false);
   });
 
-  it("does not warn when MYSQL_SSL_REJECT_UNAUTHORIZED is false", async () => {
+  it("does not warn when MYSQL_SSL_REJECT_UNAUTHORIZED is false", () => {
     vi.stubEnv("MYSQL_SSL", "true");
     vi.stubEnv("MYSQL_SSL_REJECT_UNAUTHORIZED", "false");
     const errSpy = vi.spyOn(console, "error").mockImplementation(() => {});
-    const { buildSslConfig } = await import("./server.js");
     buildSslConfig();
     expect(errSpy).not.toHaveBeenCalled();
   });
@@ -236,6 +223,15 @@ describe("pool lifecycle with fake timers", () => {
     const mod = await import("./server.js");
     mod.scheduleIdleClose();
     expect(spy).toHaveBeenCalledWith(expect.any(Function), 30_000);
+  });
+
+  it("scheduleIdleClose caps timer at IDLE_MAX (86_400_000) for huge timeout values", async () => {
+    vi.resetModules();
+    vi.stubEnv("MYSQL_IDLE_TIMEOUT_MS", "90000000");
+    const spy = vi.spyOn(globalThis, "setTimeout");
+    const mod = await import("./server.js");
+    mod.scheduleIdleClose();
+    expect(spy).toHaveBeenCalledWith(expect.any(Function), 86_400_000);
   });
 
   it("scheduleIdleClose clears previous timer", async () => {
@@ -280,6 +276,26 @@ describe("pool lifecycle with fake timers", () => {
     vi.advanceTimersByTime(30_001);
     await vi.runAllTimersAsync();
     expect(mod.pool).toBeNull();
+  });
+
+  it("timer callback is a no-op when shuttingDown flag is true (shutdown race guard)", async () => {
+    vi.resetModules();
+    const endSpy = vi.fn().mockResolvedValue(undefined);
+    vi.doMock("mysql2/promise", () => ({
+      default: { createPool: () => ({ end: endSpy }) },
+    }));
+    vi.stubEnv("NODE_ENV", "test");
+    vi.stubEnv("MYSQL_USER", "testuser");
+    vi.stubEnv("MYSQL_PASSWORD", "testpass");
+    vi.stubEnv("MYSQL_IDLE_TIMEOUT_MS", "30000");
+    const mod = await import("./server.js");
+    mod.getPool();
+    await mod.shutdown(); // end() called once; pool set to null
+    mod.scheduleIdleClose(); // arm new timer (simulates request racing with shutdown)
+    vi.advanceTimersByTime(30_001);
+    await vi.runAllTimersAsync();
+    expect(endSpy).toHaveBeenCalledTimes(1); // stale timer must not call end() again
+    vi.doUnmock("mysql2/promise");
   });
 
   it("generation counter prevents epoch-1 timer from closing epoch-2 pool", async () => {
@@ -347,6 +363,7 @@ describe("tool handler", () => {
     const mockPool = {
       query: mockQuery,
       end: vi.fn().mockResolvedValue(undefined),
+      escapeId: vi.fn((s: string) => `\`${s}\``),
     };
     vi.doMock("mysql2/promise", () => ({
       default: { createPool: () => mockPool },
@@ -397,6 +414,24 @@ describe("tool handler", () => {
     ).rejects.toMatchObject({ code: ErrorCode.InvalidParams });
   });
 
+  it("show_tables throws InvalidParams when arguments is absent", async () => {
+    await expect(
+      handleCallTool({
+        method: "tools/call",
+        params: { name: "show_tables" },
+      } as any)
+    ).rejects.toMatchObject({ code: ErrorCode.InvalidParams });
+  });
+
+  it("show_tables throws InvalidParams when database is not a string", async () => {
+    await expect(
+      handleCallTool({
+        method: "tools/call",
+        params: { name: "show_tables", arguments: { database: 42 } },
+      } as any)
+    ).rejects.toMatchObject({ code: ErrorCode.InvalidParams });
+  });
+
   it("show_create_table queries correct SQL for bare table name", async () => {
     mockQuery.mockResolvedValue([[{ "Create Table": "CREATE TABLE users ()" }], []]);
     const result = await handleCallTool({
@@ -425,6 +460,24 @@ describe("tool handler", () => {
     ).rejects.toMatchObject({ code: ErrorCode.InvalidParams });
   });
 
+  it("show_create_table throws InvalidParams when arguments is absent", async () => {
+    await expect(
+      handleCallTool({
+        method: "tools/call",
+        params: { name: "show_create_table" },
+      } as any)
+    ).rejects.toMatchObject({ code: ErrorCode.InvalidParams });
+  });
+
+  it("show_create_table throws InvalidParams when table is not a string", async () => {
+    await expect(
+      handleCallTool({
+        method: "tools/call",
+        params: { name: "show_create_table", arguments: { table: null } },
+      } as any)
+    ).rejects.toMatchObject({ code: ErrorCode.InvalidParams });
+  });
+
   it("unknown tool throws MethodNotFound", async () => {
     await expect(
       handleCallTool({
@@ -442,5 +495,16 @@ describe("tool handler", () => {
     } as any);
     expect(result.isError).toBe(true);
     expect(result.content[0].text).toBe("An internal database error occurred");
+  });
+
+  it("db.query error logs only error.message, not full error object", async () => {
+    const errSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    mockQuery.mockRejectedValue(new Error("connection refused"));
+    await handleCallTool({
+      method: "tools/call",
+      params: { name: "show_databases" },
+    } as any);
+    expect(errSpy).toHaveBeenCalledWith("Database error:", "connection refused");
+    expect(errSpy).not.toHaveBeenCalledWith("Database error:", expect.objectContaining({ message: expect.any(String) }));
   });
 });
