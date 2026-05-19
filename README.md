@@ -49,6 +49,7 @@ MYSQL_PASSWORD=your_password
 | Variable | Default | Description |
 |---|---|---|
 | `MYSQL_HOST` | `localhost` | MySQL host |
+| `MYSQL_PORT` | `3306` | MySQL port |
 | `MYSQL_USER` | — | MySQL user |
 | `MYSQL_PASSWORD` | — | MySQL password |
 | `MYSQL_SSL` | `false` | Enable TLS (`true` encrypts the wire; **without `MYSQL_SSL_CA` the server certificate is NOT verified**) |
@@ -57,6 +58,18 @@ MYSQL_PASSWORD=your_password
 | `MYSQL_CONNECTION_LIMIT` | `3` | Max connections in the pool (capped at 100) |
 | `MYSQL_IDLE_TIMEOUT_MS` | `300000` (5 min) | Close idle pool after this duration (min 10s, max 24h) |
 | `MYSQL_ENV` | — | Path to a custom `.env` file |
+
+## Deployment: use a read-only MySQL account
+
+The server only reads schema metadata, but it will execute queries with whatever privileges the configured credentials hold. Create a dedicated account scoped to `SELECT` and `SHOW VIEW`:
+
+```sql
+CREATE USER 'mcp_user'@'%' IDENTIFIED BY 'strong_password';
+GRANT SELECT, SHOW VIEW ON *.* TO 'mcp_user'@'%';
+FLUSH PRIVILEGES;
+```
+
+Configure the server with `MYSQL_USER=mcp_user` and `MYSQL_PASSWORD=strong_password`. This limits blast radius if credentials are ever leaked.
 
 ## Usage with opencode
 
