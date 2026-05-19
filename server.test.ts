@@ -342,6 +342,32 @@ describe("shutdown", () => {
     expect(mod.pool).toBeNull();
   });
 
+  it("second getPool-shutdown cycle drains the new pool", async () => {
+    vi.resetModules();
+    const end1 = vi.fn().mockResolvedValue(undefined);
+    const end2 = vi.fn().mockResolvedValue(undefined);
+    let callCount = 0;
+    vi.doMock("mysql2/promise", () => ({
+      default: {
+        createPool: () => {
+          callCount++;
+          return { end: callCount === 1 ? end1 : end2 };
+        },
+      },
+    }));
+    vi.stubEnv("NODE_ENV", "test");
+    vi.stubEnv("MYSQL_USER", "testuser");
+    vi.stubEnv("MYSQL_PASSWORD", "testpass");
+    const mod = await import("./server.js");
+    mod.getPool();
+    await mod.shutdown(); // closes pool1, resets shuttingDown
+    mod.getPool(); // creates pool2
+    await mod.shutdown(); // must close pool2
+    expect(end1).toHaveBeenCalledTimes(1);
+    expect(end2).toHaveBeenCalledTimes(1);
+    vi.doUnmock("mysql2/promise");
+  });
+
   it("is idempotent - second call is no-op", async () => {
     const mod = await import("./server.js");
     mod.getPool();

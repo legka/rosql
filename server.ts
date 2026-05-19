@@ -211,6 +211,7 @@ export async function shutdown() {
     pool = null;
     await p.end().catch(() => {});
   }
+  shuttingDown = false;
 }
 
 process.once("SIGTERM", shutdown);
