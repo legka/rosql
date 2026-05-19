@@ -5,6 +5,7 @@ import {
   ErrorCode,
   ListToolsRequestSchema,
   McpError,
+  type CallToolRequest,
 } from "@modelcontextprotocol/sdk/types.js";
 import mysql from "mysql2/promise";
 import dotenv from "dotenv";
@@ -135,7 +136,7 @@ mcpServer.setRequestHandler(ListToolsRequestSchema, async () => ({
   ],
 }));
 
-mcpServer.setRequestHandler(CallToolRequestSchema, async (request) => {
+export async function handleCallTool(request: CallToolRequest) {
   try {
     const db = getPool();
     switch (request.params.name) {
@@ -175,7 +176,9 @@ mcpServer.setRequestHandler(CallToolRequestSchema, async (request) => {
       isError: true,
     };
   }
-});
+}
+
+mcpServer.setRequestHandler(CallToolRequestSchema, handleCallTool);
 
 async function main() {
   const transport = new StdioServerTransport();

@@ -13,7 +13,7 @@ Issues triaged from crew review + security review. Priorities:
 - [x] **No upper bound on `MYSQL_CONNECTION_LIMIT`** `server.ts:84-88`
   `parseConnectionLimit` applies no ceiling. A value of `99999` silently exhausts MySQL server-side connection slots and file descriptors. Apply a documented cap (e.g. 100) mirroring the `IDLE_MAX` pattern.
 
-- [ ] **`CallToolRequestSchema` handler has zero test coverage** `server.ts:137-177`
+- [x] **`CallToolRequestSchema` handler has zero test coverage** `server.ts:137-177`
   All three tool branches (`show_databases`, `show_tables`, `show_create_table`), the `default` / unknown-tool branch, and the outer `catch` block that produces `isError: true` responses are completely untested. Mock `getPool`/`db.query` with `vi.fn()` and add a `describe("tool handler")` suite covering every branch.
 
 ---

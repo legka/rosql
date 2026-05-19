@@ -1,4 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
+import { ErrorCode, McpError } from "@modelcontextprotocol/sdk/types.js";
 
 beforeEach(() => {
   vi.unstubAllEnvs();
@@ -235,5 +236,113 @@ describe("shutdown", () => {
 
     await mod.shutdown();
     expect(mod.pool).toBeNull();
+  });
+});
+
+describe("tool handler", () => {
+  let mockQuery: ReturnType<typeof vi.fn>;
+  let handleCallTool: (typeof import("./server.js"))["handleCallTool"];
+
+  beforeEach(async () => {
+    vi.resetModules();
+    mockQuery = vi.fn();
+    const mockPool = {
+      query: mockQuery,
+      end: vi.fn().mockResolvedValue(undefined),
+    };
+    vi.doMock("mysql2/promise", () => ({
+      default: { createPool: () => mockPool },
+    }));
+    vi.stubEnv("NODE_ENV", "test");
+    vi.stubEnv("MYSQL_USER", "testuser");
+    vi.stubEnv("MYSQL_PASSWORD", "testpass");
+    const mod = await import("./server.js");
+    handleCallTool = mod.handleCallTool;
+  });
+
+  afterEach(() => {
+    vi.doUnmock("mysql2/promise");
+  });
+
+  it("show_databases returns serialised rows", async () => {
+    mockQuery.mockResolvedValue([[{ Database: "mydb" }], []]);
+    const result = await handleCallTool({
+      method: "tools/call",
+      params: { name: "show_databases" },
+    } as any);
+    expect(result.isError).toBeUndefined();
+    expect(result.content[0].text).toContain("mydb");
+  });
+
+  it("show_tables queries correct SQL for valid database", async () => {
+    mockQuery.mockResolvedValue([[{ Tables_in_mydb: "users" }], []]);
+    const result = await handleCallTool({
+      method: "tools/call",
+      params: { name: "show_tables", arguments: { database: "mydb" } },
+    } as any);
+    expect(mockQuery).toHaveBeenCalledWith("SHOW TABLES FROM `mydb`");
+    expect(result.content[0].text).toContain("users");
+  });
+
+  it("show_tables throws InvalidParams for invalid database name", async () => {
+    await expect(
+      handleCallTool({
+        method: "tools/call",
+        params: { name: "show_tables", arguments: { database: "" } },
+      } as any)
+    ).rejects.toThrow(McpError);
+    await expect(
+      handleCallTool({
+        method: "tools/call",
+        params: { name: "show_tables", arguments: { database: "bad name!" } },
+      } as any)
+    ).rejects.toMatchObject({ code: ErrorCode.InvalidParams });
+  });
+
+  it("show_create_table queries correct SQL for bare table name", async () => {
+    mockQuery.mockResolvedValue([[{ "Create Table": "CREATE TABLE users ()" }], []]);
+    const result = await handleCallTool({
+      method: "tools/call",
+      params: { name: "show_create_table", arguments: { table: "users" } },
+    } as any);
+    expect(mockQuery).toHaveBeenCalledWith("SHOW CREATE TABLE `users`");
+    expect(result.content[0].text).toContain("Create Table");
+  });
+
+  it("show_create_table quotes both parts of database.table format", async () => {
+    mockQuery.mockResolvedValue([[{}], []]);
+    await handleCallTool({
+      method: "tools/call",
+      params: { name: "show_create_table", arguments: { table: "mydb.users" } },
+    } as any);
+    expect(mockQuery).toHaveBeenCalledWith("SHOW CREATE TABLE `mydb`.`users`");
+  });
+
+  it("show_create_table throws InvalidParams for invalid table name", async () => {
+    await expect(
+      handleCallTool({
+        method: "tools/call",
+        params: { name: "show_create_table", arguments: { table: "" } },
+      } as any)
+    ).rejects.toMatchObject({ code: ErrorCode.InvalidParams });
+  });
+
+  it("unknown tool throws MethodNotFound", async () => {
+    await expect(
+      handleCallTool({
+        method: "tools/call",
+        params: { name: "no_such_tool" },
+      } as any)
+    ).rejects.toMatchObject({ code: ErrorCode.MethodNotFound });
+  });
+
+  it("db.query error returns isError response", async () => {
+    mockQuery.mockRejectedValue(new Error("connection refused"));
+    const result = await handleCallTool({
+      method: "tools/call",
+      params: { name: "show_databases" },
+    } as any);
+    expect(result.isError).toBe(true);
+    expect(result.content[0].text).toBe("An internal database error occurred");
   });
 });
