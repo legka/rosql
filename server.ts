@@ -13,12 +13,8 @@ import {
 import mysql from "mysql2/promise";
 import dotenv from "dotenv";
 
-const envFile = process.env.MYSQL_ENV || path.join(os.homedir(), ".mysql-schema-mcp-server", ".env");
-dotenv.config({ path: envFile });
-
 const IDLE_MAX = 86_400_000; // 24 h in ms
 const CONNECTION_LIMIT_MAX = 100;
-const idleTimeoutMs = Math.min(parseIdleTimeout(process.env.MYSQL_IDLE_TIMEOUT_MS), IDLE_MAX);
 
 let pool: mysql.Pool | null = null;
 let idleTimer: ReturnType<typeof setTimeout> | null = null;
@@ -31,6 +27,7 @@ export function getPoolStatus(): { active: boolean; generation: number } {
 
 /** Resets the idle-close timer; uses poolGeneration to prevent stale callbacks from closing a newer pool. */
 export function scheduleIdleClose() {
+  const timeout = Math.min(parseIdleTimeout(process.env.MYSQL_IDLE_TIMEOUT_MS), IDLE_MAX);
   if (idleTimer) clearTimeout(idleTimer);
   const gen = poolGeneration;
   idleTimer = setTimeout(() => {
@@ -42,7 +39,7 @@ export function scheduleIdleClose() {
         console.error("pool.end() failed:", e instanceof Error ? e.message : String(e));
       });
     }
-  }, idleTimeoutMs);
+  }, timeout);
 }
 
 export function buildSslConfig(): object | undefined {
@@ -208,6 +205,8 @@ export async function handleCallTool(request: CallToolRequest) {
 mcpServer.setRequestHandler(CallToolRequestSchema, handleCallTool);
 
 async function main() {
+  const envFile = process.env.MYSQL_ENV || path.join(os.homedir(), ".mysql-schema-mcp-server", ".env");
+  dotenv.config({ path: envFile });
   const transport = new StdioServerTransport();
   await mcpServer.connect(transport);
   console.error("MySQL Schema MCP Server running on stdio");

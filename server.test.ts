@@ -226,7 +226,6 @@ describe("pool lifecycle with fake timers", () => {
   });
 
   it("scheduleIdleClose caps timer at IDLE_MAX (86_400_000) for huge timeout values", async () => {
-    vi.resetModules();
     vi.stubEnv("MYSQL_IDLE_TIMEOUT_MS", "90000000");
     const spy = vi.spyOn(globalThis, "setTimeout");
     const mod = await import("./server.js");
