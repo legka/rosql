@@ -20,10 +20,14 @@ const IDLE_MAX = 86_400_000; // 24 h in ms
 const CONNECTION_LIMIT_MAX = 100;
 const idleTimeoutMs = Math.min(parseIdleTimeout(process.env.MYSQL_IDLE_TIMEOUT_MS), IDLE_MAX);
 
-export let pool: mysql.Pool | null = null;
+let pool: mysql.Pool | null = null;
 let idleTimer: ReturnType<typeof setTimeout> | null = null;
-export let poolGeneration = 0;
+let poolGeneration = 0;
 let shuttingDown = false;
+
+export function getPoolStatus(): { active: boolean; generation: number } {
+  return { active: pool !== null, generation: poolGeneration };
+}
 
 /** Resets the idle-close timer; uses poolGeneration to prevent stale callbacks from closing a newer pool. */
 export function scheduleIdleClose() {

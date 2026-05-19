@@ -244,11 +244,11 @@ describe("pool lifecycle with fake timers", () => {
 
   it("getPool increments generation counter only on first call", async () => {
     const mod = await import("./server.js");
-    const gen = mod.poolGeneration;
+    const gen = mod.getPoolStatus().generation;
     mod.getPool();
-    expect(mod.poolGeneration).toBe(gen + 1);
+    expect(mod.getPoolStatus().generation).toBe(gen + 1);
     mod.getPool();
-    expect(mod.poolGeneration).toBe(gen + 1); // reuse — no extra increment
+    expect(mod.getPoolStatus().generation).toBe(gen + 1); // reuse — no extra increment
   });
 
   it("getPool returns the same pool and calls createPool once", async () => {
@@ -271,11 +271,11 @@ describe("pool lifecycle with fake timers", () => {
   it("timer fired after idle closes pool", async () => {
     const mod = await import("./server.js");
     mod.getPool();
-    expect(mod.pool).not.toBeNull();
+    expect(mod.getPoolStatus().active).toBe(true);
 
     vi.advanceTimersByTime(30_001);
     await vi.runAllTimersAsync();
-    expect(mod.pool).toBeNull();
+    expect(mod.getPoolStatus().active).toBe(false);
   });
 
   it("timer callback is a no-op when shuttingDown flag is true (shutdown race guard)", async () => {
@@ -306,22 +306,22 @@ describe("pool lifecycle with fake timers", () => {
     mod.getPool();
     const epoch1Cb = spy.mock.calls[spy.mock.calls.length - 1]?.[0] as () => void;
     expect(epoch1Cb).toBeDefined();
-    expect(mod.poolGeneration).toBe(1);
+    expect(mod.getPoolStatus().generation).toBe(1);
 
     // Let epoch-1 timer fire naturally → pool closes
     vi.advanceTimersByTime(30_001);
     await vi.runAllTimersAsync();
-    expect(mod.pool).toBeNull();
+    expect(mod.getPoolStatus().active).toBe(false);
 
     // Epoch 2: new pool created, generation advances
     mod.getPool();
-    expect(mod.poolGeneration).toBe(2);
+    expect(mod.getPoolStatus().generation).toBe(2);
 
     // Fire epoch-1 callback as if clearTimeout hadn't worked
     epoch1Cb();
 
     // Pool must survive: gen(1) !== poolGeneration(2)
-    expect(mod.pool).not.toBeNull();
+    expect(mod.getPoolStatus().active).toBe(true);
   });
 });
 
@@ -336,10 +336,10 @@ describe("shutdown", () => {
   it("clears idle timer and nulls pool", async () => {
     const mod = await import("./server.js");
     mod.getPool();
-    expect(mod.pool).not.toBeNull();
+    expect(mod.getPoolStatus().active).toBe(true);
 
     await mod.shutdown();
-    expect(mod.pool).toBeNull();
+    expect(mod.getPoolStatus().active).toBe(false);
   });
 
   it("second getPool-shutdown cycle drains the new pool", async () => {
@@ -372,10 +372,10 @@ describe("shutdown", () => {
     const mod = await import("./server.js");
     mod.getPool();
     await mod.shutdown();
-    expect(mod.pool).toBeNull();
+    expect(mod.getPoolStatus().active).toBe(false);
 
     await mod.shutdown();
-    expect(mod.pool).toBeNull();
+    expect(mod.getPoolStatus().active).toBe(false);
   });
 });
 
