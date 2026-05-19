@@ -379,6 +379,15 @@ describe("shutdown", () => {
   });
 });
 
+describe("dotenv.config with missing env file", () => {
+  it("loads module without error when MYSQL_ENV points to a non-existent file", async () => {
+    vi.resetModules();
+    vi.stubEnv("MYSQL_ENV", "/tmp/does-not-exist-mcp-server.env");
+    vi.stubEnv("NODE_ENV", "test");
+    await expect(import("./server.js")).resolves.toBeDefined();
+  });
+});
+
 describe("tool handler", () => {
   let mockQuery: ReturnType<typeof vi.fn>;
   let handleCallTool: (typeof import("./server.js"))["handleCallTool"];
