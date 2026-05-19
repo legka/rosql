@@ -25,6 +25,7 @@ let idleTimer: ReturnType<typeof setTimeout> | null = null;
 export let poolGeneration = 0;
 let shuttingDown = false;
 
+/** Resets the idle-close timer; uses poolGeneration to prevent stale callbacks from closing a newer pool. */
 export function scheduleIdleClose() {
   if (idleTimer) clearTimeout(idleTimer);
   const gen = poolGeneration;
@@ -55,6 +56,7 @@ export function buildSslConfig(): object | undefined {
   };
 }
 
+/** Returns the singleton pool, creating it on first call and incrementing poolGeneration; arms the idle-close timer on every call. */
 export function getPool(): mysql.Pool {
   if (!pool) {
     const connectionLimit = parseConnectionLimit(process.env.MYSQL_CONNECTION_LIMIT);
@@ -97,6 +99,7 @@ export function parseIdleTimeout(raw: string | undefined): number {
   return Math.max(num, 10_000);
 }
 
+/** Parses MYSQL_CONNECTION_LIMIT; defaults to 3 for invalid input and caps at CONNECTION_LIMIT_MAX (100). */
 export function parseConnectionLimit(raw: string | undefined): number {
   const num = Number(raw);
   if (!Number.isFinite(num) || num <= 0) return 3;
