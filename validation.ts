@@ -1,3 +1,7 @@
+export function quoteIdentifier(name: string): string {
+  return name.split('.').map(p => `\`${p}\``).join('.');
+}
+
 const NAME_RE = /^[a-zA-Z0-9_]+$/;
 const TABLE_RE = /^[a-zA-Z0-9_]+(\.[a-zA-Z0-9_]+)?$/;
 const NAME_MAX = 64;

@@ -159,19 +159,9 @@ describe("buildSslConfig", () => {
     expect(buildSslConfig()).toBeUndefined();
   });
 
-  it("returns ssl object with rejectUnauthorized true by default", () => {
+  it("throws when MYSQL_SSL_CA is absent and rejectUnauthorized is true", () => {
     vi.stubEnv("MYSQL_SSL", "true");
-    const ssl = buildSslConfig() as any;
-    expect(ssl).toBeDefined();
-    expect(ssl.rejectUnauthorized).toBe(true);
-    expect(ssl.ca).toBeUndefined();
-  });
-
-  it("emits warning when no CA and rejectUnauthorized is true", () => {
-    vi.stubEnv("MYSQL_SSL", "true");
-    const errSpy = vi.spyOn(console, "error").mockImplementation(() => {});
-    buildSslConfig();
-    expect(errSpy).toHaveBeenCalledWith(expect.stringContaining("NOT verified"));
+    expect(() => buildSslConfig()).toThrow("MYSQL_SSL=true requires MYSQL_SSL_CA");
   });
 
   it("reads CA file when MYSQL_SSL_CA is set", () => {
@@ -341,30 +331,11 @@ describe("shutdown", () => {
     expect(mod.getPoolStatus().active).toBe(false);
   });
 
-  it("second getPool-shutdown cycle drains the new pool", async () => {
-    vi.resetModules();
-    const end1 = vi.fn().mockResolvedValue(undefined);
-    const end2 = vi.fn().mockResolvedValue(undefined);
-    let callCount = 0;
-    vi.doMock("mysql2/promise", () => ({
-      default: {
-        createPool: () => {
-          callCount++;
-          return { end: callCount === 1 ? end1 : end2 };
-        },
-      },
-    }));
-    vi.stubEnv("NODE_ENV", "test");
-    vi.stubEnv("MYSQL_USER", "testuser");
-    vi.stubEnv("MYSQL_PASSWORD", "testpass");
+  it("getPool throws after shutdown - shutdown is final", async () => {
     const mod = await import("./pool.js");
     mod.getPool();
-    await mod.shutdown(); // closes pool1, resets shuttingDown
-    mod.getPool(); // creates pool2
-    await mod.shutdown(); // must close pool2
-    expect(end1).toHaveBeenCalledTimes(1);
-    expect(end2).toHaveBeenCalledTimes(1);
-    vi.doUnmock("mysql2/promise");
+    await mod.shutdown();
+    expect(() => mod.getPool()).toThrow("Server is shutting down");
   });
 
   it("is idempotent - second call is no-op", async () => {

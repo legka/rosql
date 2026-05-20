@@ -4,6 +4,8 @@ import mysql from "mysql2/promise";
 const IDLE_MAX = 86_400_000; // 24 h in ms
 const CONNECTION_LIMIT_MAX = 100;
 
+let sslCaCache: Buffer | undefined;
+
 let pool: mysql.Pool | null = null;
 let idleTimer: ReturnType<typeof setTimeout> | null = null;
 let poolGeneration = 0;
@@ -13,6 +15,7 @@ export function getPoolStatus(): { active: boolean; generation: number } {
   return { active: pool !== null, generation: poolGeneration };
 }
 
+/** Parses MYSQL_IDLE_TIMEOUT_MS; defaults to 300 000 ms (5 min) for invalid input, minimum 10 000 ms (10s). */
 export function parseIdleTimeout(raw: string | undefined): number {
   const num = Number(raw);
   if (!Number.isFinite(num) || num <= 0) return 300_000;
@@ -31,14 +34,16 @@ export function buildSslConfig(): object | undefined {
   const caPath = process.env.MYSQL_SSL_CA;
   const rejectUnauthorized = process.env.MYSQL_SSL_REJECT_UNAUTHORIZED !== "false";
   if (!caPath && rejectUnauthorized) {
-    console.error(
-      "MYSQL_SSL=true without MYSQL_SSL_CA: wire is encrypted but server certificate is NOT verified"
+    throw new Error(
+      "MYSQL_SSL=true requires MYSQL_SSL_CA when certificate verification is enabled; set MYSQL_SSL_REJECT_UNAUTHORIZED=false to disable verification"
     );
   }
-  return {
-    ca: caPath ? fs.readFileSync(caPath) : undefined,
-    rejectUnauthorized,
-  };
+  let ca: Buffer | undefined;
+  if (caPath) {
+    if (!sslCaCache) sslCaCache = fs.readFileSync(caPath);
+    ca = sslCaCache;
+  }
+  return { ca, rejectUnauthorized };
 }
 
 /** Resets the idle-close timer; uses poolGeneration to prevent stale callbacks from closing a newer pool. */
@@ -60,6 +65,7 @@ export function scheduleIdleClose() {
 
 /** Returns the singleton pool, creating it on first call and incrementing poolGeneration; arms the idle-close timer on every call. */
 export function getPool(): mysql.Pool {
+  if (shuttingDown) throw new Error("Server is shutting down");
   if (!pool) {
     const connectionLimit = parseConnectionLimit(process.env.MYSQL_CONNECTION_LIMIT);
     pool = mysql.createPool({
@@ -85,5 +91,4 @@ export async function shutdown() {
     pool = null;
     await p.end().catch(() => {});
   }
-  shuttingDown = false;
 }

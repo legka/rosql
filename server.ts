@@ -11,11 +11,7 @@ import {
 } from "@modelcontextprotocol/sdk/types.js";
 import dotenv from "dotenv";
 import { getPool, shutdown } from "./pool.js";
-import { validateDatabaseName, validateTableName } from "./validation.js";
-
-function quoteIdentifier(name: string): string {
-  return name.split('.').map(p => `\`${p}\``).join('.');
-}
+import { validateDatabaseName, validateTableName, quoteIdentifier } from "./validation.js";
 
 const mcpServer = new Server(
   {
