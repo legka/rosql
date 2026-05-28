@@ -114,7 +114,7 @@ Issues triaged from crew review + security review. Priorities:
   Used only once at line 51. Inline as `ssl: process.env.MYSQL_SSL === "true" ? {} : undefined` and remove the variable.
 
 - [x] **`dotenv.config` at module parse time runs in every test** `server.ts:16`
-  Attempts to read `~/.mysql-schema-mcp-server/.env` on every `vi.resetModules()`. No test asserts graceful handling of a missing env file. Add a test stubbing `MYSQL_ENV` to a non-existent path.
+  Attempts to read `~/.mysql-mcp-server/.env` on every `vi.resetModules()`. No test asserts graceful handling of a missing env file. Add a test stubbing `MYSQL_ENV` to a non-existent path.
 
 - [x] **`NAME_RE`, `TABLE_RE`, `NAME_MAX`, `TABLE_MAX` exported but unused externally** `server.ts:59-62`
   No external caller (including the test suite) imports these. Remove the `export` keyword from all four.

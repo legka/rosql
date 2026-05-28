@@ -1,6 +1,6 @@
 {
-  "name": "MySQL Schema MCP Server",
-  "description": "An MCP server for inspecting MySQL database schemas via stdio transport.",
+  "name": "MySQL MCP Server",
+  "description": "An MCP server for inspecting MySQL databases via stdio transport.",
   "requestFramePermissions": [],
   "majorCapabilities": []
 }

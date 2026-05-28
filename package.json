@@ -1,10 +1,10 @@
 {
-  "name": "mysql-schema-mcp-server",
+  "name": "mysql-mcp-server",
   "private": true,
-  "version": "1.0.0",
+  "version": "2.0.0",
   "type": "module",
   "bin": {
-    "mysql-schema-mcp-server": "./dist/server.cjs"
+    "mysql-mcp-server": "./dist/server.cjs"
   },
   "scripts": {
     "dev": "tsx server.ts",

@@ -1,3 +1,4 @@
+import fs from "fs";
 import os from "os";
 import path from "path";
 import { Server } from "@modelcontextprotocol/sdk/server/index.js";
@@ -15,8 +16,8 @@ import { validateDatabaseName, validateTableName, quoteIdentifier } from "./vali
 
 const mcpServer = new Server(
   {
-    name: "mysql-schema-inspector",
-    version: "1.0.0",
+    name: "mysql-mcp-server",
+    version: "2.0.0",
   },
   {
     capabilities: {
@@ -107,11 +108,24 @@ export async function handleCallTool(request: CallToolRequest) {
 mcpServer.setRequestHandler(CallToolRequestSchema, handleCallTool);
 
 async function main() {
-  const envFile = process.env.MYSQL_ENV || path.join(os.homedir(), ".mysql-schema-mcp-server", ".env");
+  let envFile = process.env.MYSQL_ENV;
+  if (!envFile) {
+    const newEnvFile = path.join(os.homedir(), ".mysql-mcp-server", ".env");
+    const oldEnvFile = path.join(os.homedir(), ".mysql-schema-mcp-server", ".env");
+    if (!fs.existsSync(newEnvFile) && fs.existsSync(oldEnvFile)) {
+      envFile = oldEnvFile;
+      console.error(
+        `WARNING: Using deprecated config file path ${oldEnvFile}.\n` +
+        `Please move your configuration file to ${newEnvFile}.`
+      );
+    } else {
+      envFile = newEnvFile;
+    }
+  }
   dotenv.config({ path: envFile });
   const transport = new StdioServerTransport();
   await mcpServer.connect(transport);
-  console.error("MySQL Schema MCP Server running on stdio");
+  console.error("MySQL MCP Server running on stdio");
 }
 
 process.once("SIGTERM", shutdown);

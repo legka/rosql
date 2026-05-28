@@ -1,4 +1,4 @@
-# MySQL Schema MCP Server
+# MySQL MCP Server
 
 A Model Context Protocol server that provides MySQL database schema inspection tools via stdio transport.
 
@@ -12,7 +12,7 @@ npm run build
 npm install -g .
 ```
 
-This makes `mysql-schema-mcp-server` available globally on your PATH.
+This makes `mysql-mcp-server` available globally on your PATH.
 
 ## Configuration
 
@@ -20,7 +20,7 @@ Settings are loaded with the following priority (highest first):
 
 1. Environment variables already set in the process
 2. `./.env` — project-local overrides
-3. `~/.mysql-schema-mcp-server/.env` — global defaults
+3. `~/.mysql-mcp-server/.env` — global defaults
 
 You can also point to a custom env file via `MYSQL_ENV`:
 
@@ -31,7 +31,7 @@ export MYSQL_ENV=/path/to/custom.env
 ### Example `.env` file
 
 ```ini
-# ~/.mysql-schema-mcp-server/.env
+# ~/.mysql-mcp-server/.env
 MYSQL_HOST=localhost
 MYSQL_USER=root
 MYSQL_PASSWORD=your_password
@@ -78,9 +78,9 @@ Add to your opencode config:
 ```json
 {
   "mcpServers": {
-    "mysql-schema": {
+    "mysql": {
       "type": "local",
-      "command": ["mysql-schema-mcp-server"],
+      "command": ["mysql-mcp-server"],
       "environment": {
         "MYSQL_HOST": "localhost",
         "MYSQL_USER": "root"
@@ -95,9 +95,9 @@ Or point directly at the built file:
 ```json
 {
   "mcpServers": {
-    "mysql-schema": {
+    "mysql": {
       "type": "local",
-      "command": ["node", "/path/to/mysql-schema-mcp-server/dist/server.cjs"],
+      "command": ["node", "/path/to/mysql-mcp-server/dist/server.cjs"],
       "environment": {
         "MYSQL_HOST": "localhost",
         "MYSQL_USER": "root"
@@ -121,3 +121,20 @@ npm run build   # bundle with esbuild
 npm run lint    # type-check with tsc
 npm test        # run tests with vitest
 ```
+
+## Upgrading from mysql-schema-mcp-server
+
+Version `2.0.0` introduces breaking changes to the binary name and default configuration directory:
+
+1. **Global Configuration File**: The default configuration directory has moved from `~/.mysql-schema-mcp-server/` to `~/.mysql-mcp-server/`.
+   - *Fallback*: The server will automatically fall back to loading `~/.mysql-schema-mcp-server/.env` if `~/.mysql-mcp-server/.env` does not exist, emitting a warning to stderr.
+   - *Migration*: It is recommended to move your configuration directory:
+     ```bash
+     mv ~/.mysql-schema-mcp-server ~/.mysql-mcp-server
+     ```
+
+2. **MCP Client Configuration**:
+   - Update your client's MCP configuration settings. The CLI binary is now `mysql-mcp-server` (instead of `mysql-schema-mcp-server`).
+   - If referencing `dist/server.cjs` directly, make sure to build the project (`npm run build`) and update the path to the new cloned directory.
+   - You can also rename your MCP server key (e.g. from `"mysql-schema"` to `"mysql"` or `"mysql-mcp"`).
+
