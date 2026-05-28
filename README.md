@@ -57,11 +57,17 @@ MYSQL_PASSWORD=your_password
 | `MYSQL_SSL_REJECT_UNAUTHORIZED` | `true` | Set to `false` to allow unverified server certificates (insecure; explicit opt-in) |
 | `MYSQL_CONNECTION_LIMIT` | `3` | Max connections in the pool (capped at 100) |
 | `MYSQL_IDLE_TIMEOUT_MS` | `300000` (5 min) | Close idle pool after this duration (min 10s, max 24h) |
+| `MYSQL_QUERY_MAX_ROWS` | `1000` | Maximum rows returned by `run_select_query` |
+| `MYSQL_QUERY_TIMEOUT_MS` | `30000` | Per-query timeout (ms) for `run_select_query` |
+| `MYSQL_QUERY_MAX_BYTES` | `1048576` (1 MiB) | Max JSON response size in bytes |
+| `MYSQL_QUERY_MAX_LENGTH` | `16384` | Max SQL string length in characters |
+| `MYSQL_QUERY_MAX_EXPLAIN_ROWS` | `1000000` | Reject query if estimated rows examined exceeds this |
+| `MYSQL_QUERY_EXPLAIN_MODE` | `reject` | `reject` or `warn` for risky EXPLAIN plans |
 | `MYSQL_ENV` | — | Path to a custom `.env` file |
 
 ## Deployment: use a read-only MySQL account
 
-The server only reads schema metadata, but it will execute queries with whatever privileges the configured credentials hold. Create a dedicated account scoped to `SELECT` and `SHOW VIEW`:
+**A read-only account is required to use the `run_select_query` tool safely.** The server executes queries with whatever privileges the configured credentials hold. Create a dedicated account scoped strictly to `SELECT` and `SHOW VIEW` (no DML, no DDL, no administrative privileges):
 
 ```sql
 CREATE USER 'mcp_user'@'%' IDENTIFIED BY 'strong_password';
@@ -112,6 +118,7 @@ Or point directly at the built file:
 - **show_databases** — List all databases on the MySQL server
 - **show_tables** — List all tables in a specific database (requires `database`)
 - **show_create_table** — Show the CREATE TABLE statement for a specific table (requires `table`, supports `database.table` format)
+- **run_select_query** — Run a read-only SELECT query. Single statement only; all tables must be `database.table` (requires `sql`)
 
 ## Development
 

@@ -29,6 +29,41 @@ export function parseConnectionLimit(raw: string | undefined): number {
   return Math.min(num, CONNECTION_LIMIT_MAX);
 }
 
+export function parseQueryMaxRows(raw: string | undefined): number {
+  const num = Number(raw);
+  if (!Number.isFinite(num) || num <= 0) return 1000;
+  return num;
+}
+
+export function parseQueryTimeoutMs(raw: string | undefined): number {
+  const num = Number(raw);
+  if (!Number.isFinite(num) || num <= 0) return 30000;
+  return num;
+}
+
+export function parseQueryMaxBytes(raw: string | undefined): number {
+  const num = Number(raw);
+  if (!Number.isFinite(num) || num <= 0) return 1048576;
+  return num;
+}
+
+export function parseQueryMaxLength(raw: string | undefined): number {
+  const num = Number(raw);
+  if (!Number.isFinite(num) || num <= 0) return 16384;
+  return num;
+}
+
+export function parseQueryMaxExplainRows(raw: string | undefined): number {
+  const num = Number(raw);
+  if (!Number.isFinite(num) || num <= 0) return 1000000;
+  return num;
+}
+
+export function parseQueryExplainMode(raw: string | undefined): string {
+  if (raw === "warn") return "warn";
+  return "reject";
+}
+
 export function buildSslConfig(): object | undefined {
   if (process.env.MYSQL_SSL !== "true") return undefined;
   const caPath = process.env.MYSQL_SSL_CA;
@@ -74,6 +109,7 @@ export function getPool(): mysql.Pool {
       user: process.env.MYSQL_USER,
       password: process.env.MYSQL_PASSWORD,
       connectionLimit,
+      multipleStatements: false,
       ssl: buildSslConfig(),
     });
     poolGeneration++;

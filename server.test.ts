@@ -142,6 +142,51 @@ describe("parseConnectionLimit", () => {
   });
 });
 
+describe("parseQueryLimits", () => {
+  let parseQueryMaxRows: any;
+  let parseQueryTimeoutMs: any;
+  let parseQueryMaxBytes: any;
+  let parseQueryMaxLength: any;
+  let parseQueryMaxExplainRows: any;
+  let parseQueryExplainMode: any;
+
+  beforeAll(async () => {
+    const mod = await import("./pool.js");
+    parseQueryMaxRows = mod.parseQueryMaxRows;
+    parseQueryTimeoutMs = mod.parseQueryTimeoutMs;
+    parseQueryMaxBytes = mod.parseQueryMaxBytes;
+    parseQueryMaxLength = mod.parseQueryMaxLength;
+    parseQueryMaxExplainRows = mod.parseQueryMaxExplainRows;
+    parseQueryExplainMode = mod.parseQueryExplainMode;
+  });
+
+  it("handles valid and invalid inputs correctly", () => {
+    expect(parseQueryMaxRows(undefined)).toBe(1000);
+    expect(parseQueryMaxRows("abc")).toBe(1000);
+    expect(parseQueryMaxRows("500")).toBe(500);
+
+    expect(parseQueryTimeoutMs(undefined)).toBe(30000);
+    expect(parseQueryTimeoutMs("-100")).toBe(30000);
+    expect(parseQueryTimeoutMs("15000")).toBe(15000);
+
+    expect(parseQueryMaxBytes(undefined)).toBe(1048576);
+    expect(parseQueryMaxBytes("hello")).toBe(1048576);
+    expect(parseQueryMaxBytes("2000")).toBe(2000);
+
+    expect(parseQueryMaxLength(undefined)).toBe(16384);
+    expect(parseQueryMaxLength("0")).toBe(16384);
+    expect(parseQueryMaxLength("8192")).toBe(8192);
+
+    expect(parseQueryMaxExplainRows(undefined)).toBe(1000000);
+    expect(parseQueryMaxExplainRows("bad")).toBe(1000000);
+    expect(parseQueryMaxExplainRows("5000")).toBe(5000);
+
+    expect(parseQueryExplainMode(undefined)).toBe("reject");
+    expect(parseQueryExplainMode("warn")).toBe("warn");
+    expect(parseQueryExplainMode("other")).toBe("reject");
+  });
+});
+
 describe("buildSslConfig", () => {
   let buildSslConfig: (typeof import("./pool.js"))["buildSslConfig"];
   beforeAll(async () => { ({ buildSslConfig } = await import("./pool.js")); });
@@ -365,8 +410,13 @@ describe("tool handler", () => {
   beforeEach(async () => {
     vi.resetModules();
     mockQuery = vi.fn();
+    const mockConnection = {
+      query: mockQuery,
+      release: vi.fn(),
+    };
     const mockPool = {
       query: mockQuery,
+      getConnection: vi.fn().mockResolvedValue(mockConnection),
       end: vi.fn().mockResolvedValue(undefined),
       escapeId: vi.fn((s: string) => `\`${s}\``),
     };
@@ -511,5 +561,183 @@ describe("tool handler", () => {
     } as any);
     expect(errSpy).toHaveBeenCalledWith("Database error:", "connection refused");
     expect(errSpy).not.toHaveBeenCalledWith("Database error:", expect.objectContaining({ message: expect.any(String) }));
+  });
+
+  it("run_select_query runs happy path successfully", async () => {
+    mockQuery.mockImplementation(async (sqlOrObj) => {
+      const sql = typeof sqlOrObj === "string" ? sqlOrObj : sqlOrObj.sql;
+      if (sql.startsWith("EXPLAIN")) {
+        return [[{ type: "index", rows: 10 }], []];
+      }
+      if (sql.startsWith("SELECT")) {
+        return [[{ id: 42, email: "u@example.com" }], [{ name: "id" }, { name: "email" }]];
+      }
+      return [[], []];
+    });
+
+    const result = await handleCallTool({
+      method: "tools/call",
+      params: { name: "run_select_query", arguments: { sql: "SELECT id, email FROM app.users" } },
+    } as any);
+
+    expect(result.isError).toBeUndefined();
+    const parsed = JSON.parse(result.content[0].text);
+    expect(parsed.rows).toEqual([{ id: 42, email: "u@example.com" }]);
+    expect(parsed.meta.rowCount).toBe(1);
+    expect(parsed.meta.truncated).toBe(false);
+    expect(parsed.meta.columns).toEqual(["id", "email"]);
+    expect(parsed.meta.explain.estimatedRowsExamined).toBe(10);
+    expect(parsed.meta.explain.preflight).toBe("ok");
+  });
+
+  it("run_select_query rejects invalid query input", async () => {
+    await expect(
+      handleCallTool({
+        method: "tools/call",
+        params: { name: "run_select_query", arguments: { sql: "DELETE FROM app.users" } },
+      } as any)
+    ).rejects.toMatchObject({ code: ErrorCode.InvalidParams });
+  });
+
+  it("run_select_query throws InvalidParams when sql is not a string", async () => {
+    await expect(
+      handleCallTool({
+        method: "tools/call",
+        params: { name: "run_select_query", arguments: { sql: 42 } },
+      } as any)
+    ).rejects.toMatchObject({ code: ErrorCode.InvalidParams });
+  });
+
+  it("run_select_query throws InvalidParams when sql is missing", async () => {
+    await expect(
+      handleCallTool({
+        method: "tools/call",
+        params: { name: "run_select_query", arguments: {} },
+      } as any)
+    ).rejects.toMatchObject({ code: ErrorCode.InvalidParams });
+  });
+
+  it("run_select_query rejects unqualified table at handler level", async () => {
+    await expect(
+      handleCallTool({
+        method: "tools/call",
+        params: { name: "run_select_query", arguments: { sql: "SELECT * FROM users" } },
+      } as any)
+    ).rejects.toMatchObject({ code: ErrorCode.InvalidParams });
+  });
+
+  it("run_select_query rejects when EXPLAIN detects full table scan in reject mode", async () => {
+    mockQuery.mockImplementation(async (sqlOrObj) => {
+      const sql = typeof sqlOrObj === "string" ? sqlOrObj : sqlOrObj.sql;
+      if (sql.startsWith("EXPLAIN")) {
+        return [[{ type: "ALL", rows: 50 }], []];
+      }
+      return [[], []];
+    });
+
+    await expect(
+      handleCallTool({
+        method: "tools/call",
+        params: { name: "run_select_query", arguments: { sql: "SELECT * FROM app.users" } },
+      } as any)
+    ).rejects.toMatchObject({ code: ErrorCode.InvalidParams });
+  });
+
+  it("run_select_query warns instead of rejecting in warn mode", async () => {
+    vi.stubEnv("MYSQL_QUERY_EXPLAIN_MODE", "warn");
+    mockQuery.mockImplementation(async (sqlOrObj) => {
+      const sql = typeof sqlOrObj === "string" ? sqlOrObj : sqlOrObj.sql;
+      if (sql.startsWith("EXPLAIN")) {
+        return [[{ type: "ALL", rows: 50 }], []];
+      }
+      if (sql.startsWith("SELECT")) {
+        return [[{ id: 1 }], [{ name: "id" }]];
+      }
+      return [[], []];
+    });
+
+    const result = await handleCallTool({
+      method: "tools/call",
+      params: { name: "run_select_query", arguments: { sql: "SELECT * FROM app.users" } },
+    } as any);
+
+    expect(result.isError).toBeUndefined();
+    const parsed = JSON.parse(result.content[0].text);
+    expect(parsed.meta.explain.preflight).toBe("warning");
+    expect(parsed.meta.explain.warnings).toContain("full table scan detected");
+  });
+
+  it("run_select_query sets truncated and row_limit when result matches maxRows", async () => {
+    vi.stubEnv("MYSQL_QUERY_MAX_ROWS", "2");
+    mockQuery.mockImplementation(async (sqlOrObj) => {
+      const sql = typeof sqlOrObj === "string" ? sqlOrObj : sqlOrObj.sql;
+      if (sql.startsWith("EXPLAIN")) {
+        return [[{ type: "index", rows: 2 }], []];
+      }
+      if (sql.startsWith("SELECT")) {
+        return [[{ id: 1 }, { id: 2 }], [{ name: "id" }]];
+      }
+      return [[], []];
+    });
+
+    const result = await handleCallTool({
+      method: "tools/call",
+      params: { name: "run_select_query", arguments: { sql: "SELECT id FROM app.users" } },
+    } as any);
+
+    const parsed = JSON.parse(result.content[0].text);
+    expect(parsed.meta.truncated).toBe(true);
+    expect(parsed.meta.truncatedReason).toBe("row_limit");
+    expect(parsed.meta.rowCount).toBe(2);
+  });
+
+  it("run_select_query truncates by byte limit", async () => {
+    vi.stubEnv("MYSQL_QUERY_MAX_BYTES", "100");
+    mockQuery.mockImplementation(async (sqlOrObj) => {
+      const sql = typeof sqlOrObj === "string" ? sqlOrObj : sqlOrObj.sql;
+      if (sql.startsWith("EXPLAIN")) {
+        return [[{ type: "index", rows: 5 }], []];
+      }
+      if (sql.startsWith("SELECT")) {
+        // Return rows that would exceed 100 bytes when serialised
+        return [
+          [{ id: 1, data: "aaaa" }, { id: 2, data: "bbbb" }, { id: 3, data: "cccc" }],
+          [{ name: "id" }, { name: "data" }],
+        ];
+      }
+      return [[], []];
+    });
+
+    const result = await handleCallTool({
+      method: "tools/call",
+      params: { name: "run_select_query", arguments: { sql: "SELECT id, data FROM app.users" } },
+    } as any);
+
+    const parsed = JSON.parse(result.content[0].text);
+    expect(parsed.meta.truncated).toBe(true);
+    expect(parsed.meta.truncatedReason).toBe("byte_limit");
+    expect(parsed.meta.rowCount).toBeLessThan(3);
+  });
+
+  it("run_select_query handles query timeout as isError", async () => {
+    const errSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    mockQuery.mockImplementation(async (sqlOrObj) => {
+      const sql = typeof sqlOrObj === "string" ? sqlOrObj : sqlOrObj.sql;
+      if (sql.startsWith("EXPLAIN")) {
+        return [[{ type: "index", rows: 1 }], []];
+      }
+      if (sql.startsWith("SELECT") || (sqlOrObj && sqlOrObj.sql)) {
+        throw new Error("Query timeout");
+      }
+      return [[], []];
+    });
+
+    const result = await handleCallTool({
+      method: "tools/call",
+      params: { name: "run_select_query", arguments: { sql: "SELECT * FROM app.users" } },
+    } as any);
+
+    expect(result.isError).toBe(true);
+    expect(result.content[0].text).toBe("An internal database error occurred");
   });
 });
