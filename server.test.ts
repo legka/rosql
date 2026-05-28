@@ -405,14 +405,16 @@ describe("dotenv.config with missing env file", () => {
 
 describe("tool handler", () => {
   let mockQuery: ReturnType<typeof vi.fn>;
+  let mockRelease: ReturnType<typeof vi.fn>;
   let handleCallTool: (typeof import("./server.js"))["handleCallTool"];
 
   beforeEach(async () => {
     vi.resetModules();
     mockQuery = vi.fn();
+    mockRelease = vi.fn();
     const mockConnection = {
       query: mockQuery,
-      release: vi.fn(),
+      release: mockRelease,
     };
     const mockPool = {
       query: mockQuery,
@@ -692,7 +694,7 @@ describe("tool handler", () => {
   });
 
   it("run_select_query truncates by byte limit", async () => {
-    vi.stubEnv("MYSQL_QUERY_MAX_BYTES", "100");
+    vi.stubEnv("MYSQL_QUERY_MAX_BYTES", "200");
     mockQuery.mockImplementation(async (sqlOrObj) => {
       const sql = typeof sqlOrObj === "string" ? sqlOrObj : sqlOrObj.sql;
       if (sql.startsWith("EXPLAIN")) {
@@ -719,6 +721,27 @@ describe("tool handler", () => {
     expect(parsed.meta.rowCount).toBeLessThan(3);
   });
 
+  it("run_select_query throws InternalError when even 0 rows + metadata exceeds byte limit", async () => {
+    vi.stubEnv("MYSQL_QUERY_MAX_BYTES", "50");
+    mockQuery.mockImplementation(async (sqlOrObj) => {
+      const sql = typeof sqlOrObj === "string" ? sqlOrObj : sqlOrObj.sql;
+      if (sql.startsWith("EXPLAIN")) {
+        return [[{ type: "index", rows: 5 }], []];
+      }
+      if (sql.startsWith("SELECT")) {
+        return [[], []];
+      }
+      return [[], []];
+    });
+
+    await expect(
+      handleCallTool({
+        method: "tools/call",
+        params: { name: "run_select_query", arguments: { sql: "SELECT id FROM app.users" } },
+      } as any)
+    ).rejects.toThrow(/Response metadata size.*exceeds maximum allowed size/);
+  });
+
   it("run_select_query handles query timeout as isError", async () => {
     const errSpy = vi.spyOn(console, "error").mockImplementation(() => {});
     mockQuery.mockImplementation(async (sqlOrObj) => {
@@ -739,5 +762,60 @@ describe("tool handler", () => {
 
     expect(result.isError).toBe(true);
     expect(result.content[0].text).toBe("An internal database error occurred");
+  });
+
+  it("run_select_query executes correct lifecycle calls and order in happy path", async () => {
+    mockQuery.mockImplementation(async (sqlOrObj) => {
+      const sql = typeof sqlOrObj === "string" ? sqlOrObj : sqlOrObj.sql;
+      if (sql.startsWith("EXPLAIN")) {
+        return [[{ type: "index", rows: 10 }], []];
+      }
+      if (sql.startsWith("SELECT")) {
+        return [[{ id: 42 }], [{ name: "id" }]];
+      }
+      return [[], []];
+    });
+
+    await handleCallTool({
+      method: "tools/call",
+      params: { name: "run_select_query", arguments: { sql: "SELECT id FROM app.users" } },
+    } as any);
+
+    expect(mockQuery).toHaveBeenNthCalledWith(1, "SET SESSION transaction_read_only = 1");
+    expect(mockQuery).toHaveBeenNthCalledWith(2, "START TRANSACTION READ ONLY");
+    expect(mockQuery).toHaveBeenNthCalledWith(3, "EXPLAIN SELECT `id` FROM `app`.`users` LIMIT 1000");
+    expect(mockQuery).toHaveBeenNthCalledWith(4, { sql: "SELECT `id` FROM `app`.`users` LIMIT 1000", timeout: 30000 });
+    expect(mockQuery).toHaveBeenNthCalledWith(5, "COMMIT");
+    expect(mockQuery).toHaveBeenNthCalledWith(6, "SET SESSION transaction_read_only = 0");
+    expect(mockRelease).toHaveBeenCalledTimes(1);
+  });
+
+  it("run_select_query executes ROLLBACK and releases connection on query failure", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    mockQuery.mockImplementation(async (sqlOrObj) => {
+      const sql = typeof sqlOrObj === "string" ? sqlOrObj : sqlOrObj.sql;
+      if (sql.startsWith("EXPLAIN")) {
+        return [[{ type: "index", rows: 10 }], []];
+      }
+      if (sql.startsWith("SELECT") || (sqlOrObj && sqlOrObj.sql)) {
+        throw new Error("Simulated query execution error");
+      }
+      return [[], []];
+    });
+
+    const result = await handleCallTool({
+      method: "tools/call",
+      params: { name: "run_select_query", arguments: { sql: "SELECT id FROM app.users" } },
+    } as any);
+
+    expect(result.isError).toBe(true);
+
+    expect(mockQuery).toHaveBeenNthCalledWith(1, "SET SESSION transaction_read_only = 1");
+    expect(mockQuery).toHaveBeenNthCalledWith(2, "START TRANSACTION READ ONLY");
+    expect(mockQuery).toHaveBeenNthCalledWith(3, "EXPLAIN SELECT `id` FROM `app`.`users` LIMIT 1000");
+    expect(mockQuery).toHaveBeenNthCalledWith(4, { sql: "SELECT `id` FROM `app`.`users` LIMIT 1000", timeout: 30000 });
+    expect(mockQuery).toHaveBeenNthCalledWith(5, "ROLLBACK");
+    expect(mockQuery).toHaveBeenNthCalledWith(6, "SET SESSION transaction_read_only = 0");
+    expect(mockRelease).toHaveBeenCalledTimes(1);
   });
 });

@@ -57,13 +57,17 @@ MYSQL_PASSWORD=your_password
 | `MYSQL_SSL_REJECT_UNAUTHORIZED` | `true` | Set to `false` to allow unverified server certificates (insecure; explicit opt-in) |
 | `MYSQL_CONNECTION_LIMIT` | `3` | Max connections in the pool (capped at 100) |
 | `MYSQL_IDLE_TIMEOUT_MS` | `300000` (5 min) | Close idle pool after this duration (min 10s, max 24h) |
-| `MYSQL_QUERY_MAX_ROWS` | `1000` | Maximum rows returned by `run_select_query` |
-| `MYSQL_QUERY_TIMEOUT_MS` | `30000` | Per-query timeout (ms) for `run_select_query` |
-| `MYSQL_QUERY_MAX_BYTES` | `1048576` (1 MiB) | Max JSON response size in bytes |
-| `MYSQL_QUERY_MAX_LENGTH` | `16384` | Max SQL string length in characters |
-| `MYSQL_QUERY_MAX_EXPLAIN_ROWS` | `1000000` | Reject query if estimated rows examined exceeds this |
-| `MYSQL_QUERY_EXPLAIN_MODE` | `reject` | `reject` or `warn` for risky EXPLAIN plans |
+| `MYSQL_QUERY_MAX_ROWS` | `1000` | Maximum rows returned by `run_select_query` (capped at 100,000) |
+| `MYSQL_QUERY_TIMEOUT_MS` | `30000` | Per-query timeout (ms) for `run_select_query` (capped at 300,000) |
+| `MYSQL_QUERY_MAX_BYTES` | `1048576` (1 MiB) | Max JSON response size in bytes (capped at 10 MiB) |
+| `MYSQL_QUERY_MAX_LENGTH` | `16384` | Max SQL string length in characters (capped at 1,048,576) |
+| `MYSQL_QUERY_MAX_EXPLAIN_ROWS` | `1000000` | Reject query if estimated rows examined exceeds this (heuristic check; capped at 100,000,000) |
+| `MYSQL_QUERY_MAX_OFFSET` | `100000` | Maximum allowed OFFSET to prevent expensive skip scans (capped at 1,000,000) |
+| `MYSQL_QUERY_EXPLAIN_MODE` | `reject` | `reject` or `warn` for risky EXPLAIN plans (full table scans or high row estimates) |
 | `MYSQL_ENV` | — | Path to a custom `.env` file |
+
+> [!NOTE]
+> The `EXPLAIN` preflight checks are heuristic safeguards designed to block heavy scans or accidental denial of service (DoS). Since summing estimated rows and checking for full-table scans can both over- and under-estimate execution costs, these limits are treated as best-effort defense-in-depth measures. Scoping your MySQL user privileges is the primary line of defense.
 
 ## Deployment: use a read-only MySQL account
 

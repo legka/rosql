@@ -99,6 +99,85 @@ export function stripSqlComments(sql: string): string {
   return result;
 }
 
+const DANGEROUS_FUNCTIONS = new Set([
+  "sleep",
+  "benchmark",
+  "load_file",
+  "get_lock",
+  "release_lock",
+  "release_all_locks",
+  "is_free_lock",
+  "is_used_lock"
+]);
+
+function getFunctionName(node: any): string | null {
+  if (!node || node.type !== "function") return null;
+  if (typeof node.name === "string") return node.name;
+  if (node.name && typeof node.name === "object") {
+    if (Array.isArray(node.name.name)) {
+      const parts = node.name.name.map((p: any) => p?.value).filter(Boolean);
+      if (parts.length > 0) return parts.join(".");
+    }
+    if (typeof node.name.value === "string") return node.name.value;
+  }
+  return null;
+}
+
+function validateLimitNode(limitNode: any, maxRows: number, maxOffset: number): { ok: true } | { ok: false; reason: string } {
+  if (!limitNode) return { ok: true };
+  if (!Array.isArray(limitNode.value) || limitNode.value.length === 0 || limitNode.value.length > 2) {
+    return { ok: false, reason: "Invalid or unsupported LIMIT clause" };
+  }
+  
+  let limitVal: number | null = null;
+  let offsetVal: number | null = null;
+  
+  if (limitNode.value.length === 1) {
+    const item = limitNode.value[0];
+    if (!item || item.type !== "number" || typeof item.value !== "number") {
+      return { ok: false, reason: "LIMIT must be a literal number" };
+    }
+    limitVal = item.value;
+  } else {
+    const first = limitNode.value[0];
+    const second = limitNode.value[1];
+    if (
+      !first || first.type !== "number" || typeof first.value !== "number" ||
+      !second || second.type !== "number" || typeof second.value !== "number"
+    ) {
+      return { ok: false, reason: "LIMIT and OFFSET must be literal numbers" };
+    }
+    const sep = (limitNode.seperator || "").toLowerCase().trim();
+    if (sep === "offset") {
+      limitVal = first.value;
+      offsetVal = second.value;
+    } else {
+      limitVal = second.value;
+      offsetVal = first.value;
+    }
+  }
+  
+  if (limitVal !== null) {
+    if (limitVal < 0 || !Number.isInteger(limitVal)) {
+      return { ok: false, reason: "LIMIT must be a non-negative integer" };
+    }
+    if (limitVal > maxRows) {
+      return { ok: false, reason: `Requested limit ${limitVal} exceeds maximum allowed rows (${maxRows})` };
+    }
+  }
+  
+  if (offsetVal !== null) {
+    if (offsetVal < 0 || !Number.isInteger(offsetVal)) {
+      return { ok: false, reason: "OFFSET must be a non-negative integer" };
+    }
+    if (offsetVal > maxOffset) {
+      return { ok: false, reason: `Requested offset ${offsetVal} exceeds maximum allowed offset (${maxOffset})` };
+    }
+  }
+  
+  return { ok: true };
+}
+
 function walkAst(node: any, visitor: (node: any) => void) {
   if (!node || typeof node !== "object") return;
   
@@ -114,7 +193,7 @@ function walkAst(node: any, visitor: (node: any) => void) {
   }
 }
 
-export function validateSelectQuery(sql: string, maxLength: number, maxRows: number): ValidateSelectQueryResult {
+export function validateSelectQuery(sql: string, maxLength: number, maxRows: number, maxOffset: number = 100000): ValidateSelectQueryResult {
   // 1. Pre-parse checks
   if (sql.length > maxLength) {
     return { ok: false, reason: `SQL query exceeds maximum length of ${maxLength} bytes` };
@@ -198,6 +277,26 @@ export function validateSelectQuery(sql: string, maxLength: number, maxRows: num
       violationReason = "Locking reads (FOR UPDATE, LOCK IN SHARE MODE) are not allowed";
       return;
     }
+
+    // Check user-variable assignments / assignment operators
+    if (node.type === "assign" || node.symbol === ":=") {
+      hasViolation = true;
+      violationReason = "User-variable assignments are not allowed";
+      return;
+    }
+
+    // Check side-effect / dangerous functions
+    if (node.type === "function") {
+      const funcName = getFunctionName(node);
+      if (funcName) {
+        const lowerFunc = funcName.toLowerCase();
+        if (DANGEROUS_FUNCTIONS.has(lowerFunc)) {
+          hasViolation = true;
+          violationReason = `Function ${funcName.toUpperCase()} is not allowed`;
+          return;
+        }
+      }
+    }
   });
   
   if (hasViolation) {
@@ -230,7 +329,9 @@ export function validateSelectQuery(sql: string, maxLength: number, maxRows: num
   
   for (const entry of tableEntries) {
     const parts = entry.split("::");
-    if (parts.length < 3) continue;
+    if (parts.length < 3) {
+      return { ok: false, reason: "Malformed table reference in query parser" };
+    }
     const dbName = parts[1] === "null" ? null : parts[1];
     const tableName = parts[2];
     
@@ -251,35 +352,58 @@ export function validateSelectQuery(sql: string, maxLength: number, maxRows: num
     }
   }
   
-  // 5. UNION validation
+  // 5. UNION validation and LIMIT policy
   let currentSelect = ast;
   while (currentSelect) {
     if (currentSelect.type !== "select") {
       return { ok: false, reason: "Only SELECT statements are allowed" };
     }
+    if (currentSelect.limit) {
+      const limitCheck = validateLimitNode(currentSelect.limit, maxRows, maxOffset);
+      if (limitCheck.ok === false) {
+        return { ok: false, reason: limitCheck.reason };
+      }
+    }
     currentSelect = currentSelect._next;
   }
   
-  // 6. LIMIT policy
-  if (ast.limit) {
-    const limitValueObj = ast.limit.value && ast.limit.value[ast.limit.value.length - 1];
-    if (limitValueObj && typeof limitValueObj.value === "number") {
-      const userLimit = limitValueObj.value;
-      if (userLimit > maxRows) {
-        return { ok: false, reason: `Requested limit ${userLimit} exceeds maximum allowed rows (${maxRows})` };
+  // 6. Apply limits / check overall limit
+  if (ast._next) {
+    // UNION query
+    if (ast._limit) {
+      const limitCheck = validateLimitNode(ast._limit, maxRows, maxOffset);
+      if (limitCheck.ok === false) {
+        return { ok: false, reason: limitCheck.reason };
       }
+    } else {
+      ast._limit = {
+        seperator: "",
+        value: [
+          {
+            type: "number",
+            value: maxRows
+          }
+        ]
+      };
     }
   } else {
-    // Apply default limit
-    ast.limit = {
-      seperator: "",
-      value: [
-        {
-          type: "number",
-          value: maxRows
-        }
-      ]
-    };
+    // Non-union query
+    if (ast.limit) {
+      const limitCheck = validateLimitNode(ast.limit, maxRows, maxOffset);
+      if (limitCheck.ok === false) {
+        return { ok: false, reason: limitCheck.reason };
+      }
+    } else {
+      ast.limit = {
+        seperator: "",
+        value: [
+          {
+            type: "number",
+            value: maxRows
+          }
+        ]
+      };
+    }
   }
   
   // Re-serialize SQL using parser.sqlify

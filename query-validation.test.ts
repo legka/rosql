@@ -227,4 +227,64 @@ describe("validateSelectQuery", () => {
     const res = validateSelectQuery("SELECT * FROM app.users; -- DROP TABLE app.users", maxLength, maxRows);
     expectOk(res);
   });
+
+  it("rejects non-literal LIMIT or OFFSET", () => {
+    const res1 = validateSelectQuery("SELECT * FROM app.users LIMIT ?", maxLength, maxRows);
+    expectFail(res1);
+    expect(res1.reason).toContain("LIMIT must be a literal number");
+
+    const res2 = validateSelectQuery("SELECT * FROM app.users LIMIT 10 + 10", maxLength, maxRows);
+    expectFail(res2);
+    // Captured by parser or by the literal type check
+  });
+
+  it("enforces limits across UNION branches and overall union limit", () => {
+    // Branch exceeds maxRows
+    const res1 = validateSelectQuery("(SELECT a FROM app.t1 LIMIT 1001) UNION ALL (SELECT b FROM app.t2 LIMIT 10)", maxLength, maxRows);
+    expectFail(res1);
+    expect(res1.reason).toContain("exceeds maximum allowed rows");
+
+    // Overall union limit exceeds maxRows
+    const res2 = validateSelectQuery("(SELECT a FROM app.t1 LIMIT 10) UNION ALL (SELECT b FROM app.t2 LIMIT 20) LIMIT 1001", maxLength, maxRows);
+    expectFail(res2);
+    expect(res2.reason).toContain("exceeds maximum allowed rows");
+
+    // Valid branch and overall union limits
+    const res3 = validateSelectQuery("(SELECT a FROM app.t1 LIMIT 10) UNION ALL (SELECT b FROM app.t2 LIMIT 20) LIMIT 30", maxLength, maxRows);
+    expectOk(res3);
+  });
+
+  it("rejects user-variable assignments", () => {
+    const res1 = validateSelectQuery("SELECT @x := 1 FROM app.users", maxLength, maxRows);
+    expectFail(res1);
+    expect(res1.reason).toContain("User-variable assignments are not allowed");
+
+    const res2 = validateSelectQuery("SELECT id, @foo := email FROM app.users", maxLength, maxRows);
+    expectFail(res2);
+    expect(res2.reason).toContain("User-variable assignments are not allowed");
+  });
+
+  it("rejects dangerous side-effect / DoS functions", () => {
+    const dangerous = [
+      "SELECT SLEEP(1) FROM app.users",
+      "SELECT BENCHMARK(1000000, MD5('test')) FROM app.users",
+      "SELECT GET_LOCK('lock', 5) FROM app.users",
+      "SELECT LOAD_FILE('/etc/passwd') FROM app.users",
+      "SELECT RELEASE_LOCK('lock') FROM app.users"
+    ];
+    for (const sql of dangerous) {
+      const res = validateSelectQuery(sql, maxLength, maxRows);
+      expectFail(res);
+      expect(res.reason).toMatch(/Function [A-Z_]+ is not allowed/);
+    }
+  });
+
+  it("enforces maxOffset and rejects high offset", () => {
+    const res1 = validateSelectQuery("SELECT * FROM app.users LIMIT 10 OFFSET 100001", maxLength, maxRows, 100000);
+    expectFail(res1);
+    expect(res1.reason).toContain("exceeds maximum allowed offset");
+
+    const res2 = validateSelectQuery("SELECT * FROM app.users LIMIT 10 OFFSET 500", maxLength, maxRows, 1000);
+    expectOk(res2);
+  });
 });

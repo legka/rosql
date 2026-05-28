@@ -20,6 +20,7 @@ import {
   parseQueryMaxLength,
   parseQueryMaxExplainRows,
   parseQueryExplainMode,
+  parseQueryMaxOffset,
 } from "./pool.js";
 import { validateDatabaseName, validateTableName, quoteIdentifier } from "./validation.js";
 import { validateSelectQuery } from "./query-validation.js";
@@ -126,8 +127,9 @@ export async function handleCallTool(request: CallToolRequest) {
         const maxLength = parseQueryMaxLength(process.env.MYSQL_QUERY_MAX_LENGTH);
         const maxExplainRows = parseQueryMaxExplainRows(process.env.MYSQL_QUERY_MAX_EXPLAIN_ROWS);
         const explainMode = parseQueryExplainMode(process.env.MYSQL_QUERY_EXPLAIN_MODE);
+        const maxOffset = parseQueryMaxOffset(process.env.MYSQL_QUERY_MAX_OFFSET);
 
-        const valResult = validateSelectQuery(sql, maxLength, maxRows);
+        const valResult = validateSelectQuery(sql, maxLength, maxRows, maxOffset);
         if (valResult.ok === false) {
           throw new McpError(ErrorCode.InvalidParams, valResult.reason);
         }
@@ -146,7 +148,9 @@ export async function handleCallTool(request: CallToolRequest) {
           const warnings: string[] = [];
 
           try {
-            // Layer 2b - EXPLAIN Preflight
+            // Layer 2b - EXPLAIN Preflight (heuristic guard to prevent extremely heavy scans / accidental DOS)
+            // Note: Tabular EXPLAIN is heuristic; summing 'rows' and checking 'type = ALL' can both
+            // over- and under-estimate actual query costs, but serves as a simple best-effort safeguard.
             const [planRows] = await connection.query(`EXPLAIN ${normalisedSql}`);
             const plan = planRows as any[];
             totalRows = plan.reduce((sum, row) => sum + Number(row.rows || 0), 0);
@@ -248,6 +252,13 @@ export async function handleCallTool(request: CallToolRequest) {
 
             finalRows = bestRows;
             envelopeStr = buildEnvelope(finalRows, true, "byte_limit");
+
+            if (envelopeStr.length > maxBytes) {
+              throw new McpError(
+                ErrorCode.InternalError,
+                `Response metadata size (${envelopeStr.length} bytes) exceeds maximum allowed size of ${maxBytes} bytes`
+              );
+            }
           }
 
           // Commit transaction

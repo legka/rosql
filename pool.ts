@@ -32,31 +32,37 @@ export function parseConnectionLimit(raw: string | undefined): number {
 export function parseQueryMaxRows(raw: string | undefined): number {
   const num = Number(raw);
   if (!Number.isFinite(num) || num <= 0) return 1000;
-  return num;
+  return Math.min(num, 100_000);
 }
 
 export function parseQueryTimeoutMs(raw: string | undefined): number {
   const num = Number(raw);
   if (!Number.isFinite(num) || num <= 0) return 30000;
-  return num;
+  return Math.min(num, 300_000);
 }
 
 export function parseQueryMaxBytes(raw: string | undefined): number {
   const num = Number(raw);
   if (!Number.isFinite(num) || num <= 0) return 1048576;
-  return num;
+  return Math.min(num, 10_485_760);
 }
 
 export function parseQueryMaxLength(raw: string | undefined): number {
   const num = Number(raw);
   if (!Number.isFinite(num) || num <= 0) return 16384;
-  return num;
+  return Math.min(num, 1_048_576);
 }
 
 export function parseQueryMaxExplainRows(raw: string | undefined): number {
   const num = Number(raw);
   if (!Number.isFinite(num) || num <= 0) return 1000000;
-  return num;
+  return Math.min(num, 100_000_000);
+}
+
+export function parseQueryMaxOffset(raw: string | undefined): number {
+  const num = Number(raw);
+  if (!Number.isFinite(num) || num <= 0) return 100000;
+  return Math.min(num, 1_000_000);
 }
 
 export function parseQueryExplainMode(raw: string | undefined): string {
