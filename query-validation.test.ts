@@ -209,6 +209,11 @@ describe("validateSelectQuery", () => {
     expectOk(res);
   });
 
+  it("allows semicolons inside string literals", () => {
+    const res = validateSelectQuery("SELECT 'a;b' AS value FROM app.users", maxLength, maxRows);
+    expectOk(res);
+  });
+
   it("allows information_schema when fully qualified", () => {
     const res = validateSelectQuery("SELECT * FROM information_schema.tables", maxLength, maxRows);
     expectOk(res);

@@ -719,6 +719,34 @@ describe("tool handler", () => {
     expect(parsed.meta.truncated).toBe(true);
     expect(parsed.meta.truncatedReason).toBe("byte_limit");
     expect(parsed.meta.rowCount).toBeLessThan(3);
+    expect(Buffer.byteLength(result.content[0].text, "utf8")).toBeLessThanOrEqual(200);
+  });
+
+  it("run_select_query enforces byte limit using UTF-8 byte length", async () => {
+    vi.stubEnv("MYSQL_QUERY_MAX_BYTES", "230");
+    mockQuery.mockImplementation(async (sqlOrObj) => {
+      const sql = typeof sqlOrObj === "string" ? sqlOrObj : sqlOrObj.sql;
+      if (sql.startsWith("EXPLAIN")) {
+        return [[{ type: "index", rows: 5 }], []];
+      }
+      if (sql.startsWith("SELECT")) {
+        return [
+          [{ label: "😀😀😀😀😀" }, { label: "😀😀😀😀😀" }, { label: "😀😀😀😀😀" }],
+          [{ name: "label" }],
+        ];
+      }
+      return [[], []];
+    });
+
+    const result = await handleCallTool({
+      method: "tools/call",
+      params: { name: "run_select_query", arguments: { sql: "SELECT label FROM app.users" } },
+    } as any);
+
+    const parsed = JSON.parse(result.content[0].text);
+    expect(parsed.meta.truncated).toBe(true);
+    expect(parsed.meta.truncatedReason).toBe("byte_limit");
+    expect(Buffer.byteLength(result.content[0].text, "utf8")).toBeLessThanOrEqual(230);
   });
 
   it("run_select_query throws InternalError when even 0 rows + metadata exceeds byte limit", async () => {
@@ -764,6 +792,30 @@ describe("tool handler", () => {
     expect(result.content[0].text).toBe("An internal database error occurred");
   });
 
+  it("run_select_query applies timeout to EXPLAIN preflight", async () => {
+    vi.stubEnv("MYSQL_QUERY_TIMEOUT_MS", "12345");
+    mockQuery.mockImplementation(async (sqlOrObj) => {
+      const sql = typeof sqlOrObj === "string" ? sqlOrObj : sqlOrObj.sql;
+      if (sql.startsWith("EXPLAIN")) {
+        return [[{ type: "index", rows: 1 }], []];
+      }
+      if (sql.startsWith("SELECT")) {
+        return [[{ id: 1 }], [{ name: "id" }]];
+      }
+      return [[], []];
+    });
+
+    await handleCallTool({
+      method: "tools/call",
+      params: { name: "run_select_query", arguments: { sql: "SELECT id FROM app.users" } },
+    } as any);
+
+    expect(mockQuery).toHaveBeenNthCalledWith(3, {
+      sql: "EXPLAIN SELECT `id` FROM `app`.`users` LIMIT 1000",
+      timeout: 12345,
+    });
+  });
+
   it("run_select_query executes correct lifecycle calls and order in happy path", async () => {
     mockQuery.mockImplementation(async (sqlOrObj) => {
       const sql = typeof sqlOrObj === "string" ? sqlOrObj : sqlOrObj.sql;
@@ -783,7 +835,7 @@ describe("tool handler", () => {
 
     expect(mockQuery).toHaveBeenNthCalledWith(1, "SET SESSION transaction_read_only = 1");
     expect(mockQuery).toHaveBeenNthCalledWith(2, "START TRANSACTION READ ONLY");
-    expect(mockQuery).toHaveBeenNthCalledWith(3, "EXPLAIN SELECT `id` FROM `app`.`users` LIMIT 1000");
+    expect(mockQuery).toHaveBeenNthCalledWith(3, { sql: "EXPLAIN SELECT `id` FROM `app`.`users` LIMIT 1000", timeout: 30000 });
     expect(mockQuery).toHaveBeenNthCalledWith(4, { sql: "SELECT `id` FROM `app`.`users` LIMIT 1000", timeout: 30000 });
     expect(mockQuery).toHaveBeenNthCalledWith(5, "COMMIT");
     expect(mockQuery).toHaveBeenNthCalledWith(6, "SET SESSION transaction_read_only = 0");
@@ -812,7 +864,7 @@ describe("tool handler", () => {
 
     expect(mockQuery).toHaveBeenNthCalledWith(1, "SET SESSION transaction_read_only = 1");
     expect(mockQuery).toHaveBeenNthCalledWith(2, "START TRANSACTION READ ONLY");
-    expect(mockQuery).toHaveBeenNthCalledWith(3, "EXPLAIN SELECT `id` FROM `app`.`users` LIMIT 1000");
+    expect(mockQuery).toHaveBeenNthCalledWith(3, { sql: "EXPLAIN SELECT `id` FROM `app`.`users` LIMIT 1000", timeout: 30000 });
     expect(mockQuery).toHaveBeenNthCalledWith(4, { sql: "SELECT `id` FROM `app`.`users` LIMIT 1000", timeout: 30000 });
     expect(mockQuery).toHaveBeenNthCalledWith(5, "ROLLBACK");
     expect(mockQuery).toHaveBeenNthCalledWith(6, "SET SESSION transaction_read_only = 0");

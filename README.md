@@ -33,8 +33,8 @@ export MYSQL_ENV=/path/to/custom.env
 ```ini
 # ~/.mysql-mcp-server/.env
 MYSQL_HOST=localhost
-MYSQL_USER=root
-MYSQL_PASSWORD=your_password
+MYSQL_USER=mcp_user
+MYSQL_PASSWORD=strong_password
 # MYSQL_SSL=true
 # MYSQL_SSL_CA=/etc/ssl/mysql-ca.pem
 # MYSQL_SSL_REJECT_UNAUTHORIZED=true
@@ -93,7 +93,7 @@ Add to your opencode config:
       "command": ["mysql-mcp-server"],
       "environment": {
         "MYSQL_HOST": "localhost",
-        "MYSQL_USER": "root"
+        "MYSQL_USER": "mcp_user"
       }
     }
   }
@@ -110,7 +110,7 @@ Or point directly at the built file:
       "command": ["node", "/path/to/mysql-mcp-server/dist/server.cjs"],
       "environment": {
         "MYSQL_HOST": "localhost",
-        "MYSQL_USER": "root"
+        "MYSQL_USER": "mcp_user"
       }
     }
   }

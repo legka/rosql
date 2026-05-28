@@ -151,7 +151,10 @@ export async function handleCallTool(request: CallToolRequest) {
             // Layer 2b - EXPLAIN Preflight (heuristic guard to prevent extremely heavy scans / accidental DOS)
             // Note: Tabular EXPLAIN is heuristic; summing 'rows' and checking 'type = ALL' can both
             // over- and under-estimate actual query costs, but serves as a simple best-effort safeguard.
-            const [planRows] = await connection.query(`EXPLAIN ${normalisedSql}`);
+            const [planRows] = await connection.query({
+              sql: `EXPLAIN ${normalisedSql}`,
+              timeout: timeoutMs
+            });
             const plan = planRows as any[];
             totalRows = plan.reduce((sum, row) => sum + Number(row.rows || 0), 0);
             hasFullScan = plan.some((row) => String(row.type).toUpperCase() === "ALL");
@@ -226,10 +229,11 @@ export async function handleCallTool(request: CallToolRequest) {
                 }
               }
             });
+          const envelopeBytes = (value: string) => Buffer.byteLength(value, "utf8");
 
           let envelopeStr = buildEnvelope(finalRows, truncated, truncatedReason);
 
-          if (envelopeStr.length > maxBytes) {
+          if (envelopeBytes(envelopeStr) > maxBytes) {
             truncated = true;
             truncatedReason = "byte_limit";
 
@@ -242,7 +246,7 @@ export async function handleCallTool(request: CallToolRequest) {
               const currentSlice = finalRows.slice(0, mid);
               const currentStr = buildEnvelope(currentSlice, true, "byte_limit");
 
-              if (currentStr.length <= maxBytes) {
+              if (envelopeBytes(currentStr) <= maxBytes) {
                 bestRows = currentSlice;
                 low = mid + 1;
               } else {
@@ -253,10 +257,11 @@ export async function handleCallTool(request: CallToolRequest) {
             finalRows = bestRows;
             envelopeStr = buildEnvelope(finalRows, true, "byte_limit");
 
-            if (envelopeStr.length > maxBytes) {
+            const finalEnvelopeBytes = envelopeBytes(envelopeStr);
+            if (finalEnvelopeBytes > maxBytes) {
               throw new McpError(
                 ErrorCode.InternalError,
-                `Response metadata size (${envelopeStr.length} bytes) exceeds maximum allowed size of ${maxBytes} bytes`
+                `Response metadata size (${finalEnvelopeBytes} bytes) exceeds maximum allowed size of ${maxBytes} bytes`
               );
             }
           }

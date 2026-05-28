@@ -99,6 +99,30 @@ export function stripSqlComments(sql: string): string {
   return result;
 }
 
+function hasNonTrailingStatementSeparator(sql: string): boolean {
+  let state = "NORMAL";
+  for (let i = 0; i < sql.length; i++) {
+    const char = sql[i];
+    const next = sql[i + 1] || "";
+
+    if (state === "NORMAL") {
+      if (char === "'") state = "IN_STRING_SINGLE";
+      else if (char === '"') state = "IN_STRING_DOUBLE";
+      else if (char === "`") state = "IN_BACKTICK";
+      else if (char === ";" && sql.slice(i + 1).trim().length > 0) return true;
+    } else if (state === "IN_STRING_SINGLE") {
+      if (char === "\\") i++;
+      else if (char === "'") state = "NORMAL";
+    } else if (state === "IN_STRING_DOUBLE") {
+      if (char === "\\") i++;
+      else if (char === '"') state = "NORMAL";
+    } else if (state === "IN_BACKTICK") {
+      if (char === "`") state = "NORMAL";
+    }
+  }
+  return false;
+}
+
 const DANGEROUS_FUNCTIONS = new Set([
   "sleep",
   "benchmark",
@@ -208,11 +232,8 @@ export function validateSelectQuery(sql: string, maxLength: number, maxRows: num
     return { ok: false, reason: "SQL query cannot be empty" };
   }
   
-  // Reject multiple statements: semicolons not at the very end
-  // Comments are already stripped, so semicolons in string literals are the only
-  // false-positive risk — the AST array check (below) is the second line of defense.
-  const semiColonIndex = strippedSql.indexOf(";");
-  if (semiColonIndex !== -1 && semiColonIndex < strippedSql.length - 1) {
+  // Reject multiple statements while allowing semicolons inside strings/backticks.
+  if (hasNonTrailingStatementSeparator(strippedSql)) {
     return { ok: false, reason: "Multiple statements are not allowed" };
   }
   
