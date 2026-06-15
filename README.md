@@ -28,6 +28,14 @@ cp dist/server.cjs ~/.local/bin/mysql-mcp-server
 mysql-mcp-server   # starts the stdio MCP server, no node_modules needed
 ```
 
+The default build emits **only** `dist/server.cjs` (no source map) so the
+single file is the whole artifact. Use `npm run build:sourcemap` if you want
+`dist/server.cjs.map` alongside it for debugging — but don't ship the bundle
+without its map then. The bundle is CommonJS (`--format=cjs`) even though the
+package is `"type": "module"`; esbuild's `--format=cjs` governs the output, so
+the shebang `node` invocation loads it correctly regardless of the package
+type.
+
 ### Seeding into an ai-sandbox
 
 Because the artifact is one file with no symlinks and no install step, seeding
@@ -35,7 +43,7 @@ it into an ai-sandbox golden is a single `copy`:
 
 ```bash
 sandbox golden entry add copy \
-  ~/github/legka/mysql-mcp-server/dist/server.cjs .local/bin/mysql-mcp-server
+  <repo>/dist/server.cjs .local/bin/mysql-mcp-server
 ```
 
 `node` is in the sandbox image and `~/.local/bin` is on `PATH`, so the copied
