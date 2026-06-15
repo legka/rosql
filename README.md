@@ -14,6 +14,53 @@ npm install -g .
 
 This makes `mysql-mcp-server` available globally on your PATH.
 
+## Self-contained build
+
+`npm run build` produces `dist/server.cjs` as a **single self-contained file**:
+all runtime dependencies (`@modelcontextprotocol/sdk`, `mysql2`,
+`node-sql-parser`, `dotenv`) are bundled in, the file carries a
+`#!/usr/bin/env node` shebang, and it is marked executable. It runs under a
+bare `node` with **no `node_modules` present** — copy that one file anywhere
+`node` is on PATH and it works:
+
+```bash
+cp dist/server.cjs ~/.local/bin/mysql-mcp-server
+mysql-mcp-server   # starts the stdio MCP server, no node_modules needed
+```
+
+The default build emits **only** `dist/server.cjs` (no source map) so the
+single file is the whole artifact. Use `npm run build:sourcemap` if you want
+`dist/server.cjs.map` alongside it for debugging — but don't ship the bundle
+without its map then. The bundle is CommonJS (`--format=cjs`) even though the
+package is `"type": "module"`; esbuild's `--format=cjs` governs the output, so
+the shebang `node` invocation loads it correctly regardless of the package
+type.
+
+### Seeding into an ai-sandbox
+
+Because the artifact is one file with no symlinks and no install step, seeding
+it into an ai-sandbox golden is a single `copy`:
+
+```bash
+sandbox golden entry add copy \
+  <repo>/dist/server.cjs .local/bin/mysql-mcp-server
+```
+
+`node` is in the sandbox image and `~/.local/bin` is on `PATH`, so the copied
+file is directly runnable. Register it as a stdio MCP server in
+`~/.copilot/mcp-config.json`:
+
+```json
+{
+  "mcpServers": {
+    "mysql": {
+      "type": "local",
+      "command": "mysql-mcp-server"
+    }
+  }
+}
+```
+
 ## Configuration
 
 Settings are loaded with the following priority (highest first):
