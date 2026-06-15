@@ -6,13 +6,51 @@ Requires Node.js 18+.
 
 ## Install
 
+### System-wide (requires sudo)
+
 ```bash
 npm install
 npm run build
 npm install -g .
 ```
 
-This makes `mysql-mcp-server` available globally on your PATH.
+This puts `mysql-mcp-server` on the system `PATH` for all users.
+
+### User-local (no sudo)
+
+If you don't have (or don't want) root access, install into your home
+directory with `--prefix`:
+
+```bash
+git clone https://github.com/legka/mysql-mcp-server.git ~/mysql-mcp-server
+cd ~/mysql-mcp-server
+npm install
+npm run build
+npm install -g --prefix=$HOME/.local .
+```
+
+This installs the package under `~/.local/lib/node_modules/mysql-mcp-server/`
+and drops a `mysql-mcp-server` symlink at `~/.local/bin/mysql-mcp-server`.
+Make sure `~/.local/bin` is on your `PATH` (it's the XDG default; add
+`export PATH="$HOME/.local/bin:$PATH"` to your shell rc if not):
+
+```bash
+echo "$PATH" | tr ':' '\n' | grep -q "$HOME/.local/bin" \
+  || echo 'export PATH="$HOME/.local/bin:$PATH"' >> ~/.bashrc
+```
+
+To upgrade a user-local install, just re-run the build + install commands
+in place — npm will overwrite the symlink and package directory:
+
+```bash
+cd ~/mysql-mcp-server
+git pull
+npm install
+npm run build
+npm install -g --prefix=$HOME/.local .
+```
+
+To uninstall: `npm rm -g --prefix=$HOME/.local mysql-mcp-server`.
 
 ## Self-contained build
 
