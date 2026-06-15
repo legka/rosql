@@ -6,6 +6,30 @@ Requires Node.js 18+.
 
 ## Install
 
+### One-shot script (no node_modules left behind)
+
+The simplest path. This builds the self-contained bundle, copies the single
+executable to `~/.local/bin`, and removes `node_modules` afterward so nothing
+lingers:
+
+```bash
+git clone https://github.com/legka/mysql-mcp-server.git ~/mysql-mcp-server
+cd ~/mysql-mcp-server
+scripts/install.sh          # or: npm run install:bin
+```
+
+Options:
+
+```bash
+scripts/install.sh --bin-dir ~/bin     # install somewhere else (or BIN_DIR=...)
+scripts/install.sh --keep-node-modules # keep deps around for development
+scripts/install.sh --no-build          # just install an already-built dist/server.cjs
+```
+
+The result is one executable on your `PATH` — no `node_modules`, no symlinks,
+nothing to keep around. Re-run the script to upgrade. To uninstall, delete the
+file (`rm ~/.local/bin/mysql-mcp-server`).
+
 ### System-wide (requires sudo)
 
 ```bash

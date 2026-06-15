@@ -15,6 +15,7 @@
     "build:sourcemap": "esbuild server.ts --bundle --platform=node --format=cjs --sourcemap --banner:js=\"#!/usr/bin/env node\" --outfile=dist/server.cjs && npm run build:chmod",
     "build:chmod": "node -e \"require('fs').chmodSync('dist/server.cjs', 0o755)\"",
     "start": "node dist/server.cjs",
+    "install:bin": "bash scripts/install.sh",
     "clean": "node -e \"require('fs').rmSync('dist', {recursive: true, force: true})\"",
     "lint": "tsc --noEmit",
     "test": "vitest run"
