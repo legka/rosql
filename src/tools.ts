@@ -1,0 +1,279 @@
+import {
+  ErrorCode,
+  McpError,
+  type CallToolRequest,
+  type Tool,
+} from "@modelcontextprotocol/sdk/types.js";
+import { getPool } from "./pool.js";
+import { getQueryConfig } from "./config.js";
+import { validateDatabaseName, validateTableName, quoteIdentifier } from "./validation.js";
+import { validateSelectQuery } from "./query-validation.js";
+
+export const TOOL_DEFINITIONS: Tool[] = [
+  {
+    name: "show_databases",
+    description: "List all databases on the MySQL server",
+    inputSchema: {
+      type: "object",
+      properties: {},
+    },
+  },
+  {
+    name: "show_tables",
+    description: "List all tables in a specific database",
+    inputSchema: {
+      type: "object",
+      properties: {
+        database: { type: "string", description: "The database name" },
+      },
+      required: ["database"],
+    },
+  },
+  {
+    name: "show_create_table",
+    description: "Show the CREATE TABLE statement for a specific table",
+    inputSchema: {
+      type: "object",
+      properties: {
+        table: { type: "string", description: "The table name (supports database.table format)" },
+      },
+      required: ["table"],
+    },
+  },
+  {
+    name: "run_select_query",
+    description: "Run a read-only SELECT query. Single statement only; all tables must be database.table. Returns JSON: { rows: Row[], meta: { rowCount, truncated, columns, explain } }. Check meta.truncated before treating results as complete; use meta.columns when rows is empty.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        sql: { type: "string", description: "A single SELECT statement; all table references must be database.table" },
+      },
+      required: ["sql"],
+    },
+  },
+];
+
+async function handleShowDatabases(db: ReturnType<typeof getPool>) {
+  const [rows] = await db.query("SHOW DATABASES");
+  return {
+    content: [{ type: "text" as const, text: JSON.stringify(rows, null, 2) }],
+  };
+}
+
+async function handleShowTables(db: ReturnType<typeof getPool>, args: Record<string, unknown> | undefined) {
+  const database = args?.database;
+  if (typeof database !== "string") throw new McpError(ErrorCode.InvalidParams, "database must be a string");
+  const dbErr = validateDatabaseName(database);
+  if (dbErr) throw new McpError(ErrorCode.InvalidParams, dbErr);
+  const [rows] = await db.query(`SHOW TABLES FROM ${db.escapeId(database)}`);
+  return {
+    content: [{ type: "text" as const, text: JSON.stringify(rows, null, 2) }],
+  };
+}
+
+async function handleShowCreateTable(db: ReturnType<typeof getPool>, args: Record<string, unknown> | undefined) {
+  const table = args?.table;
+  if (typeof table !== "string") throw new McpError(ErrorCode.InvalidParams, "table must be a string");
+  const tblErr = validateTableName(table);
+  if (tblErr) throw new McpError(ErrorCode.InvalidParams, tblErr);
+  const quoted = quoteIdentifier(table);
+  const [rows] = await db.query(`SHOW CREATE TABLE ${quoted}`);
+  return {
+    content: [{ type: "text" as const, text: JSON.stringify(rows, null, 2) }],
+  };
+}
+
+async function handleRunSelectQuery(db: ReturnType<typeof getPool>, args: Record<string, unknown> | undefined) {
+  const sql = args?.sql;
+  if (typeof sql !== "string") {
+    throw new McpError(ErrorCode.InvalidParams, "sql must be a string");
+  }
+
+  const {
+    maxRows,
+    timeoutMs,
+    maxBytes,
+    maxLength,
+    maxExplainRows,
+    explainMode,
+    maxOffset,
+  } = getQueryConfig();
+
+  const valResult = validateSelectQuery(sql, maxLength, maxRows, maxOffset);
+  if (valResult.ok === false) {
+    throw new McpError(ErrorCode.InvalidParams, valResult.reason);
+  }
+
+  const normalisedSql = valResult.normalisedSql;
+  const connection = await db.getConnection();
+
+  try {
+    // Layer 2 - Session Read-Only
+    await connection.query("SET SESSION transaction_read_only = 1");
+    await connection.query("START TRANSACTION READ ONLY");
+
+    let totalRows = 0;
+    let hasFullScan = false;
+    let preflightStatus = "ok";
+    const warnings: string[] = [];
+
+    try {
+      // Layer 2b - EXPLAIN Preflight
+      const [planRows] = await connection.query({
+        sql: `EXPLAIN ${normalisedSql}`,
+        timeout: timeoutMs,
+      });
+      const plan = planRows as any[];
+      totalRows = plan.reduce((sum, row) => sum + Number(row.rows || 0), 0);
+      hasFullScan = plan.some((row) => String(row.type).toUpperCase() === "ALL");
+
+      if (totalRows > maxExplainRows) {
+        if (explainMode === "reject") {
+          throw new McpError(
+            ErrorCode.InvalidParams,
+            `Query is estimated to examine ${totalRows} rows, which exceeds the limit of ${maxExplainRows}`
+          );
+        } else {
+          preflightStatus = "warning";
+          warnings.push(`estimated rows examined (${totalRows}) exceeds cap (${maxExplainRows})`);
+        }
+      }
+
+      if (hasFullScan) {
+        if (explainMode === "reject") {
+          throw new McpError(
+            ErrorCode.InvalidParams,
+            "Query requires a full table scan, which is not allowed under the current security policy"
+          );
+        } else {
+          preflightStatus = "warning";
+          warnings.push("full table scan detected");
+        }
+      }
+    } catch (explainErr: any) {
+      if (explainErr instanceof McpError) throw explainErr;
+      if (explainMode === "reject") {
+        console.error("EXPLAIN preflight failed:", explainErr instanceof Error ? explainErr.message : String(explainErr));
+        throw new McpError(ErrorCode.InvalidParams, "Preflight EXPLAIN failed");
+      } else {
+        preflightStatus = "warning";
+        warnings.push("preflight explain failed");
+      }
+    }
+
+    // Execute SELECT
+    const [rows, fields] = await connection.query({
+      sql: normalisedSql,
+      timeout: timeoutMs,
+    });
+
+    // Build columns list
+    const columns = fields
+      ? (fields as any[]).map((f) => f.name)
+      : ((rows as any[]).length > 0 ? Object.keys((rows as any[])[0]) : []);
+
+    let finalRows = [...(rows as any[])];
+    let truncated = false;
+    let truncatedReason: "row_limit" | "byte_limit" | undefined;
+
+    if (finalRows.length >= maxRows) {
+      truncated = true;
+      truncatedReason = "row_limit";
+    }
+
+    const buildEnvelope = (rList: any[], isTrunc: boolean, trReason: typeof truncatedReason) =>
+      JSON.stringify({
+        rows: rList,
+        meta: {
+          rowCount: rList.length,
+          truncated: isTrunc,
+          ...(trReason ? { truncatedReason: trReason } : {}),
+          columns,
+          explain: {
+            estimatedRowsExamined: totalRows,
+            hasFullTableScan: hasFullScan,
+            preflight: preflightStatus,
+            ...(warnings.length > 0 ? { warnings } : {}),
+          },
+        },
+      });
+    const envelopeBytes = (value: string) => Buffer.byteLength(value, "utf8");
+
+    let envelopeStr = buildEnvelope(finalRows, truncated, truncatedReason);
+
+    if (envelopeBytes(envelopeStr) > maxBytes) {
+      truncated = true;
+      truncatedReason = "byte_limit";
+
+      let low = 0;
+      let high = finalRows.length;
+      let bestRows: any[] = [];
+
+      while (low <= high) {
+        const mid = Math.floor((low + high) / 2);
+        const currentSlice = finalRows.slice(0, mid);
+        const currentStr = buildEnvelope(currentSlice, true, "byte_limit");
+
+        if (envelopeBytes(currentStr) <= maxBytes) {
+          bestRows = currentSlice;
+          low = mid + 1;
+        } else {
+          high = mid - 1;
+        }
+      }
+
+      finalRows = bestRows;
+      envelopeStr = buildEnvelope(finalRows, true, "byte_limit");
+
+      const finalEnvelopeBytes = envelopeBytes(envelopeStr);
+      if (finalEnvelopeBytes > maxBytes) {
+        throw new McpError(
+          ErrorCode.InternalError,
+          `Response metadata size (${finalEnvelopeBytes} bytes) exceeds maximum allowed size of ${maxBytes} bytes`
+        );
+      }
+    }
+
+    // Commit transaction
+    await connection.query("COMMIT");
+
+    return {
+      content: [{ type: "text" as const, text: envelopeStr }],
+    };
+  } catch (txnErr) {
+    try {
+      await connection.query("ROLLBACK");
+    } catch (_) {}
+    throw txnErr;
+  } finally {
+    try {
+      await connection.query("SET SESSION transaction_read_only = 0");
+    } catch (_) {}
+    connection.release();
+  }
+}
+
+export async function handleCallTool(request: CallToolRequest) {
+  try {
+    const db = getPool();
+    switch (request.params.name) {
+      case "show_databases":
+        return await handleShowDatabases(db);
+      case "show_tables":
+        return await handleShowTables(db, request.params.arguments);
+      case "show_create_table":
+        return await handleShowCreateTable(db, request.params.arguments);
+      case "run_select_query":
+        return await handleRunSelectQuery(db, request.params.arguments);
+      default:
+        throw new McpError(ErrorCode.MethodNotFound, "Unknown tool");
+    }
+  } catch (error: unknown) {
+    if (error instanceof McpError) throw error;
+    console.error("Database error:", error instanceof Error ? error.message : String(error));
+    return {
+      content: [{ type: "text" as const, text: "An internal database error occurred" }],
+      isError: true,
+    };
+  }
+}
