@@ -215,65 +215,65 @@ function walkAst(node: any, visitor: (node: any) => void) {
   }
 }
 
-export function validateSelectQuery(sql: string, maxLength: number, maxRows: number, maxOffset: number = 100000): ValidateSelectQueryResult {
-  // 1. Pre-parse checks
+function validatePreflightSyntax(sql: string, maxLength: number): { ok: true; strippedSql: string } | { ok: false; reason: string } {
   if (sql.length > maxLength) {
     return { ok: false, reason: `SQL query exceeds maximum length of ${maxLength} bytes` };
   }
-  
+
   if (/[\0\x1a]/.test(sql)) {
     return { ok: false, reason: "SQL contains invalid control characters" };
   }
-  
+
   const strippedSql = stripSqlComments(sql).trim();
   if (!strippedSql) {
     return { ok: false, reason: "SQL query cannot be empty" };
   }
-  
-  // Reject multiple statements while allowing semicolons inside strings/backticks.
+
   if (hasNonTrailingStatementSeparator(strippedSql)) {
     return { ok: false, reason: "Multiple statements are not allowed" };
   }
-  
-  // Legacy PROCEDURE ANALYSE / ANALYSIS check
+
   const upperSql = strippedSql.toUpperCase();
   if (/\bPROCEDURE\s+ANALYSE\b/.test(upperSql) || /\bPROCEDURE\s+ANALYSIS\b/.test(upperSql)) {
     return { ok: false, reason: "PROCEDURE ANALYSE is not supported" };
   }
-  
-  // 2. AST parsing
+
+  return { ok: true, strippedSql };
+}
+
+function parseAndValidateAst(strippedSql: string): { ok: true; ast: any } | { ok: false; reason: string } {
   let ast: any;
   try {
     ast = parser.astify(strippedSql);
   } catch (err: any) {
     return { ok: false, reason: "Invalid or unsupported SQL" };
   }
-  
+
   if (!ast) {
     return { ok: false, reason: "Invalid or unsupported SQL" };
   }
-  
-  // Check for multiple statements returned as array
+
   if (Array.isArray(ast)) {
     if (ast.length > 1) {
       return { ok: false, reason: "Multiple statements are not allowed" };
     }
     ast = ast[0];
   }
-  
-  // Enforce root type must be "select"
+
   if (ast.type !== "select") {
     return { ok: false, reason: "Only SELECT statements are allowed" };
   }
-  
-  // 3. Recursive AST check for denied types and clauses
+
+  return { ok: true, ast };
+}
+
+function validateAstSecurity(ast: any): { ok: true } | { ok: false; reason: string } {
   let hasViolation = false;
   let violationReason = "";
-  
+
   walkAst(ast, (node) => {
     if (hasViolation) return;
-    
-    // Check statement type
+
     if (node.type && typeof node.type === "string") {
       const typeLower = node.type.toLowerCase();
       if (DISALLOWED_TYPES.has(typeLower)) {
@@ -282,29 +282,25 @@ export function validateSelectQuery(sql: string, maxLength: number, maxRows: num
         return;
       }
     }
-    
-    // Check INTO clauses (keyword is "OUTFILE" | "DUMPFILE" | "@"; absent on benign { position: null })
+
     if (node.into && node.into.keyword) {
       hasViolation = true;
       violationReason = "INTO clauses are not allowed";
       return;
     }
-    
-    // Check locking reads
+
     if (node.locking_read) {
       hasViolation = true;
       violationReason = "Locking reads (FOR UPDATE, LOCK IN SHARE MODE) are not allowed";
       return;
     }
 
-    // Check user-variable assignments / assignment operators
     if (node.type === "assign" || node.symbol === ":=") {
       hasViolation = true;
       violationReason = "User-variable assignments are not allowed";
       return;
     }
 
-    // Check side-effect / dangerous functions
     if (node.type === "function") {
       const funcName = getFunctionName(node);
       if (funcName) {
@@ -317,12 +313,14 @@ export function validateSelectQuery(sql: string, maxLength: number, maxRows: num
       }
     }
   });
-  
+
   if (hasViolation) {
     return { ok: false, reason: violationReason };
   }
-  
-  // 4. CTE collection & Table qualification cross-check
+  return { ok: true };
+}
+
+function validateTableQualifications(ast: any, strippedSql: string): { ok: true } | { ok: false; reason: string } {
   const cteNames = new Set<string>();
   walkAst(ast, (node) => {
     if (node.with) {
@@ -338,14 +336,14 @@ export function validateSelectQuery(sql: string, maxLength: number, maxRows: num
       }
     }
   });
-  
+
   let tableEntries: string[] = [];
   try {
     tableEntries = parser.tableList(strippedSql);
   } catch (err) {
     return { ok: false, reason: "Invalid or unsupported SQL" };
   }
-  
+
   for (const entry of tableEntries) {
     const parts = entry.split("::");
     if (parts.length < 3) {
@@ -353,25 +351,27 @@ export function validateSelectQuery(sql: string, maxLength: number, maxRows: num
     }
     const dbName = parts[1] === "null" ? null : parts[1];
     const tableName = parts[2];
-    
+
     if (cteNames.has(tableName)) {
       continue;
     }
-    
+
     if (!dbName) {
       return { ok: false, reason: "All table references must be fully qualified (database.table)" };
     }
-    
-    // Validate each segment via existing helpers
+
     const dbErr = validateDatabaseName(dbName);
     if (dbErr) return { ok: false, reason: "All table references must be fully qualified (database.table)" };
-    
+
     if (tableName.length > NAME_MAX || !NAME_RE.test(tableName)) {
       return { ok: false, reason: "All table references must be fully qualified (database.table)" };
     }
   }
-  
-  // 5. UNION validation and LIMIT policy
+
+  return { ok: true };
+}
+
+function applyAndValidateLimits(ast: any, maxRows: number, maxOffset: number): { ok: true } | { ok: false; reason: string } {
   let currentSelect = ast;
   while (currentSelect) {
     if (currentSelect.type !== "select") {
@@ -385,10 +385,8 @@ export function validateSelectQuery(sql: string, maxLength: number, maxRows: num
     }
     currentSelect = currentSelect._next;
   }
-  
-  // 6. Apply limits / check overall limit
+
   if (ast._next) {
-    // UNION query
     if (ast._limit) {
       const limitCheck = validateLimitNode(ast._limit, maxRows, maxOffset);
       if (limitCheck.ok === false) {
@@ -406,7 +404,6 @@ export function validateSelectQuery(sql: string, maxLength: number, maxRows: num
       };
     }
   } else {
-    // Non-union query
     if (ast.limit) {
       const limitCheck = validateLimitNode(ast.limit, maxRows, maxOffset);
       if (limitCheck.ok === false) {
@@ -424,15 +421,33 @@ export function validateSelectQuery(sql: string, maxLength: number, maxRows: num
       };
     }
   }
-  
-  // Re-serialize SQL using parser.sqlify
+
+  return { ok: true };
+}
+
+export function validateSelectQuery(sql: string, maxLength: number, maxRows: number, maxOffset: number = 100000): ValidateSelectQueryResult {
+  const preflight = validatePreflightSyntax(sql, maxLength);
+  if (!preflight.ok) return preflight;
+
+  const astResult = parseAndValidateAst(preflight.strippedSql);
+  if (!astResult.ok) return astResult;
+
+  const securityCheck = validateAstSecurity(astResult.ast);
+  if (!securityCheck.ok) return securityCheck;
+
+  const tableCheck = validateTableQualifications(astResult.ast, preflight.strippedSql);
+  if (!tableCheck.ok) return tableCheck;
+
+  const limitCheck = applyAndValidateLimits(astResult.ast, maxRows, maxOffset);
+  if (!limitCheck.ok) return limitCheck;
+
   let normalisedSql = "";
   try {
-    normalisedSql = parser.sqlify(ast);
+    normalisedSql = parser.sqlify(astResult.ast);
   } catch (err) {
     return { ok: false, reason: "Failed to normalise SQL query" };
   }
-  
+
   return {
     ok: true,
     normalisedSql
