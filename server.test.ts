@@ -10,8 +10,8 @@ beforeEach(() => {
 });
 
 describe("validateDatabaseName", () => {
-  let validateDatabaseName: (typeof import("./validation.js"))["validateDatabaseName"];
-  beforeAll(async () => { ({ validateDatabaseName } = await import("./validation.js")); });
+  let validateDatabaseName: (typeof import("./src/validation.js"))["validateDatabaseName"];
+  beforeAll(async () => { ({ validateDatabaseName } = await import("./src/validation.js")); });
 
   it("accepts valid names", () => {
     expect(validateDatabaseName("mydb")).toBeNull();
@@ -42,8 +42,8 @@ describe("validateDatabaseName", () => {
 });
 
 describe("validateTableName", () => {
-  let validateTableName: (typeof import("./validation.js"))["validateTableName"];
-  beforeAll(async () => { ({ validateTableName } = await import("./validation.js")); });
+  let validateTableName: (typeof import("./src/validation.js"))["validateTableName"];
+  beforeAll(async () => { ({ validateTableName } = await import("./src/validation.js")); });
 
   it("accepts bare table names", () => {
     expect(validateTableName("users")).toBeNull();
@@ -79,8 +79,8 @@ describe("validateTableName", () => {
 });
 
 describe("parseIdleTimeout", () => {
-  let parseIdleTimeout: (typeof import("./pool.js"))["parseIdleTimeout"];
-  beforeAll(async () => { ({ parseIdleTimeout } = await import("./pool.js")); });
+  let parseIdleTimeout: (typeof import("./src/pool.js"))["parseIdleTimeout"];
+  beforeAll(async () => { ({ parseIdleTimeout } = await import("./src/pool.js")); });
 
   it("returns default 300000 for undefined", () => {
     expect(parseIdleTimeout(undefined)).toBe(300_000);
@@ -113,8 +113,8 @@ describe("parseIdleTimeout", () => {
 });
 
 describe("parseConnectionLimit", () => {
-  let parseConnectionLimit: (typeof import("./pool.js"))["parseConnectionLimit"];
-  beforeAll(async () => { ({ parseConnectionLimit } = await import("./pool.js")); });
+  let parseConnectionLimit: (typeof import("./src/pool.js"))["parseConnectionLimit"];
+  beforeAll(async () => { ({ parseConnectionLimit } = await import("./src/pool.js")); });
 
   it("returns default 3 for undefined", () => {
     expect(parseConnectionLimit(undefined)).toBe(3);
@@ -151,7 +151,7 @@ describe("parseQueryLimits", () => {
   let parseQueryExplainMode: any;
 
   beforeAll(async () => {
-    const mod = await import("./pool.js");
+    const mod = await import("./src/pool.js");
     parseQueryMaxRows = mod.parseQueryMaxRows;
     parseQueryTimeoutMs = mod.parseQueryTimeoutMs;
     parseQueryMaxBytes = mod.parseQueryMaxBytes;
@@ -188,8 +188,8 @@ describe("parseQueryLimits", () => {
 });
 
 describe("buildSslConfig", () => {
-  let buildSslConfig: (typeof import("./pool.js"))["buildSslConfig"];
-  beforeAll(async () => { ({ buildSslConfig } = await import("./pool.js")); });
+  let buildSslConfig: (typeof import("./src/pool.js"))["buildSslConfig"];
+  beforeAll(async () => { ({ buildSslConfig } = await import("./src/pool.js")); });
 
   beforeEach(() => {
     vi.unstubAllEnvs();
@@ -255,7 +255,7 @@ describe("pool lifecycle with fake timers", () => {
 
   it("scheduleIdleClose sets a timer", async () => {
     const spy = vi.spyOn(globalThis, "setTimeout");
-    const mod = await import("./pool.js");
+    const mod = await import("./src/pool.js");
     mod.scheduleIdleClose();
     expect(spy).toHaveBeenCalledWith(expect.any(Function), 30_000);
   });
@@ -263,21 +263,21 @@ describe("pool lifecycle with fake timers", () => {
   it("scheduleIdleClose caps timer at IDLE_MAX (86_400_000) for huge timeout values", async () => {
     vi.stubEnv("MYSQL_IDLE_TIMEOUT_MS", "90000000");
     const spy = vi.spyOn(globalThis, "setTimeout");
-    const mod = await import("./pool.js");
+    const mod = await import("./src/pool.js");
     mod.scheduleIdleClose();
     expect(spy).toHaveBeenCalledWith(expect.any(Function), 86_400_000);
   });
 
   it("scheduleIdleClose clears previous timer", async () => {
     const clearSpy = vi.spyOn(globalThis, "clearTimeout");
-    const mod = await import("./pool.js");
+    const mod = await import("./src/pool.js");
     mod.scheduleIdleClose();
     mod.scheduleIdleClose();
     expect(clearSpy).toHaveBeenCalled();
   });
 
   it("getPool increments generation counter only on first call", async () => {
-    const mod = await import("./pool.js");
+    const mod = await import("./src/pool.js");
     const gen = mod.getPoolStatus().generation;
     mod.getPool();
     expect(mod.getPoolStatus().generation).toBe(gen + 1);
@@ -294,7 +294,7 @@ describe("pool lifecycle with fake timers", () => {
     vi.stubEnv("NODE_ENV", "test");
     vi.stubEnv("MYSQL_USER", "testuser");
     vi.stubEnv("MYSQL_PASSWORD", "testpass");
-    const mod = await import("./pool.js");
+    const mod = await import("./src/pool.js");
     const p1 = mod.getPool();
     const p2 = mod.getPool();
     expect(p1).toBe(p2);
@@ -303,7 +303,7 @@ describe("pool lifecycle with fake timers", () => {
   });
 
   it("timer fired after idle closes pool", async () => {
-    const mod = await import("./pool.js");
+    const mod = await import("./src/pool.js");
     mod.getPool();
     expect(mod.getPoolStatus().active).toBe(true);
 
@@ -322,7 +322,7 @@ describe("pool lifecycle with fake timers", () => {
     vi.stubEnv("MYSQL_USER", "testuser");
     vi.stubEnv("MYSQL_PASSWORD", "testpass");
     vi.stubEnv("MYSQL_IDLE_TIMEOUT_MS", "30000");
-    const mod = await import("./pool.js");
+    const mod = await import("./src/pool.js");
     mod.getPool();
     await mod.shutdown(); // end() called once; pool set to null
     mod.scheduleIdleClose(); // arm new timer (simulates request racing with shutdown)
@@ -334,7 +334,7 @@ describe("pool lifecycle with fake timers", () => {
 
   it("generation counter prevents epoch-1 timer from closing epoch-2 pool", async () => {
     const spy = vi.spyOn(globalThis, "setTimeout");
-    const mod = await import("./pool.js");
+    const mod = await import("./src/pool.js");
 
     // Epoch 1: create pool, capture its timer callback before it fires
     mod.getPool();
@@ -368,7 +368,7 @@ describe("shutdown", () => {
   });
 
   it("clears idle timer and nulls pool", async () => {
-    const mod = await import("./pool.js");
+    const mod = await import("./src/pool.js");
     mod.getPool();
     expect(mod.getPoolStatus().active).toBe(true);
 
@@ -377,14 +377,14 @@ describe("shutdown", () => {
   });
 
   it("getPool throws after shutdown - shutdown is final", async () => {
-    const mod = await import("./pool.js");
+    const mod = await import("./src/pool.js");
     mod.getPool();
     await mod.shutdown();
     expect(() => mod.getPool()).toThrow("Server is shutting down");
   });
 
   it("is idempotent - second call is no-op", async () => {
-    const mod = await import("./pool.js");
+    const mod = await import("./src/pool.js");
     mod.getPool();
     await mod.shutdown();
     expect(mod.getPoolStatus().active).toBe(false);
@@ -399,14 +399,14 @@ describe("dotenv.config with missing env file", () => {
     vi.resetModules();
     vi.stubEnv("MYSQL_ENV", "/tmp/does-not-exist-mcp-server.env");
     vi.stubEnv("NODE_ENV", "test");
-    await expect(import("./server.js")).resolves.toBeDefined();
+    await expect(import("./src/server.js")).resolves.toBeDefined();
   });
 });
 
 describe("tool handler", () => {
   let mockQuery: ReturnType<typeof vi.fn>;
   let mockRelease: ReturnType<typeof vi.fn>;
-  let handleCallTool: (typeof import("./server.js"))["handleCallTool"];
+  let handleCallTool: (typeof import("./src/server.js"))["handleCallTool"];
 
   beforeEach(async () => {
     vi.resetModules();
@@ -428,7 +428,7 @@ describe("tool handler", () => {
     vi.stubEnv("NODE_ENV", "test");
     vi.stubEnv("MYSQL_USER", "testuser");
     vi.stubEnv("MYSQL_PASSWORD", "testpass");
-    const mod = await import("./server.js");
+    const mod = await import("./src/server.js");
     handleCallTool = mod.handleCallTool;
   });
 
