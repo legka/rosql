@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { validateSelectQuery, stripSqlComments, type ValidateSelectQueryResult } from "./query-validation.js";
+import { validateSelectQuery, stripSqlComments, type ValidateSelectQueryResult } from "./src/query-validation.js";
 
 /** Narrows a successful result — fails the test if ok is false. */
 function expectOk(res: ValidateSelectQueryResult): asserts res is { ok: true; normalisedSql: string } {

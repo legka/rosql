@@ -2,10 +2,10 @@ export function quoteIdentifier(name: string): string {
   return name.split('.').map(p => `\`${p}\``).join('.');
 }
 
-const NAME_RE = /^[a-zA-Z0-9_]+$/;
-const TABLE_RE = /^[a-zA-Z0-9_]+(\.[a-zA-Z0-9_]+)?$/;
-const NAME_MAX = 64;
-const TABLE_MAX = 128;
+export const NAME_RE = /^[a-zA-Z0-9_]+$/;
+export const TABLE_RE = /^[a-zA-Z0-9_]+(\.[a-zA-Z0-9_]+)?$/;
+export const NAME_MAX = 64;
+export const TABLE_MAX = 128;
 
 export function validateDatabaseName(name: string): string | null {
   if (!name) return "Database name required";
