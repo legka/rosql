@@ -1,5 +1,5 @@
 import pkg from 'node-sql-parser/build/mysql.js';
-import { validateDatabaseName, validateTableName } from './validation.js';
+import { validateDatabaseName, validateTableName, NAME_RE, NAME_MAX } from './validation.js';
 
 const { Parser } = pkg;
 const parser = new Parser();
@@ -7,8 +7,6 @@ const parser = new Parser();
 export type ValidateSelectQueryResult =
   | { ok: true; normalisedSql: string }
   | { ok: false; reason: string };
-
-const NAME_RE = /^[a-zA-Z0-9_]+$/;
 
 const DISALLOWED_TYPES = new Set([
   "insert", "update", "delete", "replace", "truncate", "create", "alter", "drop", "rename", "grant", "revoke",
@@ -368,7 +366,7 @@ export function validateSelectQuery(sql: string, maxLength: number, maxRows: num
     const dbErr = validateDatabaseName(dbName);
     if (dbErr) return { ok: false, reason: "All table references must be fully qualified (database.table)" };
     
-    if (tableName.length > 64 || !NAME_RE.test(tableName)) {
+    if (tableName.length > NAME_MAX || !NAME_RE.test(tableName)) {
       return { ok: false, reason: "All table references must be fully qualified (database.table)" };
     }
   }
