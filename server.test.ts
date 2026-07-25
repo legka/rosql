@@ -79,8 +79,8 @@ describe("validateTableName", () => {
 });
 
 describe("parseIdleTimeout", () => {
-  let parseIdleTimeout: (typeof import("./src/pool.js"))["parseIdleTimeout"];
-  beforeAll(async () => { ({ parseIdleTimeout } = await import("./src/pool.js")); });
+  let parseIdleTimeout: (typeof import("./src/config.js"))["parseIdleTimeout"];
+  beforeAll(async () => { ({ parseIdleTimeout } = await import("./src/config.js")); });
 
   it("returns default 300000 for undefined", () => {
     expect(parseIdleTimeout(undefined)).toBe(300_000);
@@ -113,8 +113,8 @@ describe("parseIdleTimeout", () => {
 });
 
 describe("parseConnectionLimit", () => {
-  let parseConnectionLimit: (typeof import("./src/pool.js"))["parseConnectionLimit"];
-  beforeAll(async () => { ({ parseConnectionLimit } = await import("./src/pool.js")); });
+  let parseConnectionLimit: (typeof import("./src/config.js"))["parseConnectionLimit"];
+  beforeAll(async () => { ({ parseConnectionLimit } = await import("./src/config.js")); });
 
   it("returns default 3 for undefined", () => {
     expect(parseConnectionLimit(undefined)).toBe(3);
@@ -151,7 +151,7 @@ describe("parseQueryLimits", () => {
   let parseQueryExplainMode: any;
 
   beforeAll(async () => {
-    const mod = await import("./src/pool.js");
+    const mod = await import("./src/config.js");
     parseQueryMaxRows = mod.parseQueryMaxRows;
     parseQueryTimeoutMs = mod.parseQueryTimeoutMs;
     parseQueryMaxBytes = mod.parseQueryMaxBytes;

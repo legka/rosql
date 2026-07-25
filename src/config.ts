@@ -1,4 +1,5 @@
-const IDLE_MAX = 86_400_000; // 24 h in ms
+/** Upper bound for the idle-close timer. Applied by scheduleIdleClose(), not by parseIdleTimeout(). */
+export const IDLE_MAX = 86_400_000; // 24 h in ms
 const CONNECTION_LIMIT_MAX = 100;
 
 /** Parses MYSQL_IDLE_TIMEOUT_MS; defaults to 300 000 ms (5 min) for invalid input, minimum 10 000 ms (10s). */
@@ -45,7 +46,9 @@ export function parseQueryMaxExplainRows(raw: string | undefined): number {
   return Math.min(num, 100_000_000);
 }
 
-export function parseQueryExplainMode(raw: string | undefined): string {
+export type ExplainMode = "reject" | "warn";
+
+export function parseQueryExplainMode(raw: string | undefined): ExplainMode {
   if (raw === "warn") return "warn";
   return "reject";
 }
@@ -62,7 +65,7 @@ export interface QueryConfig {
   maxBytes: number;
   maxLength: number;
   maxExplainRows: number;
-  explainMode: string;
+  explainMode: ExplainMode;
   maxOffset: number;
 }
 

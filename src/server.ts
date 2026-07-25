@@ -48,6 +48,9 @@ async function main() {
   }
   dotenv.config({ path: envFile });
   
+  // Registered here rather than at module load so that importing this module
+  // (as the tests do) does not install global signal handlers. The binary
+  // always runs main(), so it still gets both handlers.
   process.once("SIGTERM", shutdown);
   process.once("SIGINT", shutdown);
 

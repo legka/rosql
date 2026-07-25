@@ -1,30 +1,6 @@
 import fs from "fs";
 import mysql from "mysql2/promise";
-import {
-  parseIdleTimeout,
-  parseConnectionLimit,
-  parseQueryMaxRows,
-  parseQueryTimeoutMs,
-  parseQueryMaxBytes,
-  parseQueryMaxLength,
-  parseQueryMaxExplainRows,
-  parseQueryExplainMode,
-  parseQueryMaxOffset,
-} from "./config.js";
-
-export {
-  parseIdleTimeout,
-  parseConnectionLimit,
-  parseQueryMaxRows,
-  parseQueryTimeoutMs,
-  parseQueryMaxBytes,
-  parseQueryMaxLength,
-  parseQueryMaxExplainRows,
-  parseQueryExplainMode,
-  parseQueryMaxOffset,
-};
-
-const IDLE_MAX = 86_400_000; // 24 h in ms
+import { IDLE_MAX, parseIdleTimeout, parseConnectionLimit } from "./config.js";
 
 let sslCaCache: Buffer | undefined;
 
