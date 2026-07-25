@@ -9,6 +9,12 @@ import { getQueryConfig } from "./config.js";
 import { validateDatabaseName, validateTableName, quoteIdentifier } from "./validation.js";
 import { validateSelectQuery } from "./query-validation.js";
 
+/** Every tool returns a single text block; `isError` marks the sanitised database-error response. */
+type ToolResult = {
+  content: { type: "text"; text: string }[];
+  isError?: boolean;
+};
+
 export const TOOL_DEFINITIONS: Tool[] = [
   {
     name: "show_databases",
@@ -253,7 +259,7 @@ async function handleRunSelectQuery(db: ReturnType<typeof getPool>, args: Record
   }
 }
 
-export async function handleCallTool(request: CallToolRequest) {
+export async function handleCallTool(request: CallToolRequest): Promise<ToolResult> {
   try {
     const db = getPool();
     switch (request.params.name) {

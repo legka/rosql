@@ -427,19 +427,19 @@ function applyAndValidateLimits(ast: any, maxRows: number, maxOffset: number): {
 
 export function validateSelectQuery(sql: string, maxLength: number, maxRows: number, maxOffset: number = 100000): ValidateSelectQueryResult {
   const preflight = validatePreflightSyntax(sql, maxLength);
-  if (!preflight.ok) return preflight;
+  if (preflight.ok === false) return preflight;
 
   const astResult = parseAndValidateAst(preflight.strippedSql);
-  if (!astResult.ok) return astResult;
+  if (astResult.ok === false) return astResult;
 
   const securityCheck = validateAstSecurity(astResult.ast);
-  if (!securityCheck.ok) return securityCheck;
+  if (securityCheck.ok === false) return securityCheck;
 
   const tableCheck = validateTableQualifications(astResult.ast, preflight.strippedSql);
-  if (!tableCheck.ok) return tableCheck;
+  if (tableCheck.ok === false) return tableCheck;
 
   const limitCheck = applyAndValidateLimits(astResult.ast, maxRows, maxOffset);
-  if (!limitCheck.ok) return limitCheck;
+  if (limitCheck.ok === false) return limitCheck;
 
   let normalisedSql = "";
   try {
