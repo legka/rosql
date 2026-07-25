@@ -2,21 +2,34 @@
 
 A Model Context Protocol server that provides MySQL database schema inspection tools via stdio transport.
 
-Requires Node.js 18+.
+Requires Node.js 18+ (that is the only runtime requirement).
 
-## Install
+## Build the self-contained executable
 
-### One-shot script (no node_modules left behind)
+**This is the point of the project: you end up with a single self-executable
+file named `mysql-mcp-server` on your `PATH`, and nothing else.** Every runtime
+dependency (`@modelcontextprotocol/sdk`, `mysql2`, `node-sql-parser`, `dotenv`)
+is bundled into it, it carries a `#!/usr/bin/env node` shebang, and it is
+marked executable. It runs under a bare `node` with **no `node_modules`
+present** — no package directory, no symlinks, no install step, nothing to keep
+around. Run it by name:
 
-The simplest path. This builds the self-contained bundle, copies the single
-executable to `~/.local/bin`, and removes `node_modules` afterward so nothing
-lingers:
+```bash
+mysql-mcp-server   # starts the stdio MCP server
+```
+
+### The one command
 
 ```bash
 git clone https://github.com/legka/mysql-mcp-server.git ~/mysql-mcp-server
 cd ~/mysql-mcp-server
 scripts/install.sh          # or: npm run install:bin
 ```
+
+That script does the whole job: installs the build dependencies, bundles the
+sources, installs the result as `~/.local/bin/mysql-mcp-server`, then **deletes
+`node_modules`** — because it isn't needed at runtime. You are left with
+exactly one executable, named `mysql-mcp-server`.
 
 Options:
 
@@ -26,69 +39,32 @@ scripts/install.sh --keep-node-modules # keep deps around for development
 scripts/install.sh --no-build          # just install an already-built dist/server.cjs
 ```
 
-The result is one executable on your `PATH` — no `node_modules`, no symlinks,
-nothing to keep around. Re-run the script to upgrade. To uninstall, delete the
-file (`rm ~/.local/bin/mysql-mcp-server`).
+Re-run the script to upgrade. To uninstall, delete the file
+(`rm ~/.local/bin/mysql-mcp-server`).
 
-### System-wide (requires sudo)
+### Building it by hand
 
-```bash
-npm install
-npm run build
-npm install -g .
-```
-
-This puts `mysql-mcp-server` on the system `PATH` for all users.
-
-### User-local (no sudo)
-
-If you don't have (or don't want) root access, install into your home
-directory with `--prefix`:
+`npm run build` writes the bundle to `dist/server.cjs`; that file *is* the
+executable — it just gets its final name when you put it on your `PATH`:
 
 ```bash
-git clone https://github.com/legka/mysql-mcp-server.git ~/mysql-mcp-server
-cd ~/mysql-mcp-server
-npm install
-npm run build
-npm install -g --prefix=$HOME/.local .
+npm install          # build-time only
+npm run build        # bundles everything into dist/server.cjs
+rm -rf node_modules  # optional: the bundle does not need it
+
+cp dist/server.cjs ~/.local/bin/mysql-mcp-server   # installed name
+mysql-mcp-server                                   # starts the stdio MCP server
 ```
 
-This installs the package under `~/.local/lib/node_modules/mysql-mcp-server/`
-and drops a `mysql-mcp-server` symlink at `~/.local/bin/mysql-mcp-server`.
-Make sure `~/.local/bin` is on your `PATH` (it's the XDG default; add
-`export PATH="$HOME/.local/bin:$PATH"` to your shell rc if not):
+Make sure the target directory is on your `PATH` (`~/.local/bin` is the XDG
+default; add `export PATH="$HOME/.local/bin:$PATH"` to your shell rc if not):
 
 ```bash
 echo "$PATH" | tr ':' '\n' | grep -q "$HOME/.local/bin" \
   || echo 'export PATH="$HOME/.local/bin:$PATH"' >> ~/.bashrc
 ```
 
-To upgrade a user-local install, just re-run the build + install commands
-in place — npm will overwrite the symlink and package directory:
-
-```bash
-cd ~/mysql-mcp-server
-git pull
-npm install
-npm run build
-npm install -g --prefix=$HOME/.local .
-```
-
-To uninstall: `npm rm -g --prefix=$HOME/.local mysql-mcp-server`.
-
-## Self-contained build
-
-`npm run build` produces `dist/server.cjs` as a **single self-contained file**:
-all runtime dependencies (`@modelcontextprotocol/sdk`, `mysql2`,
-`node-sql-parser`, `dotenv`) are bundled in, the file carries a
-`#!/usr/bin/env node` shebang, and it is marked executable. It runs under a
-bare `node` with **no `node_modules` present** — copy that one file anywhere
-`node` is on PATH and it works:
-
-```bash
-cp dist/server.cjs ~/.local/bin/mysql-mcp-server
-mysql-mcp-server   # starts the stdio MCP server, no node_modules needed
-```
+### Build details
 
 The default build emits **only** `dist/server.cjs` (no source map) so the
 single file is the whole artifact. Use `npm run build:sourcemap` if you want
@@ -122,6 +98,37 @@ file is directly runnable. Register it as a stdio MCP server in
   }
 }
 ```
+
+## Alternative: install via npm
+
+These work, but they give up the property above — npm creates a package
+directory and a symlink instead of leaving you one standalone file. Prefer the
+self-contained executable unless you specifically want npm to manage the
+install.
+
+System-wide (requires sudo), puts `mysql-mcp-server` on the system `PATH` for
+all users:
+
+```bash
+npm install
+npm run build
+npm install -g .
+```
+
+User-local (no sudo) — installs the package under
+`~/.local/lib/node_modules/mysql-mcp-server/` and drops a symlink at
+`~/.local/bin/mysql-mcp-server`:
+
+```bash
+npm install
+npm run build
+npm install -g --prefix=$HOME/.local .
+```
+
+To upgrade, re-run the build + install commands in place (`git pull && npm
+install && npm run build && npm install -g --prefix=$HOME/.local .`) — npm
+overwrites the symlink and package directory. To uninstall:
+`npm rm -g --prefix=$HOME/.local mysql-mcp-server`.
 
 ## Configuration
 
@@ -237,7 +244,7 @@ Or point directly at the built file:
 
 ```bash
 npm run dev     # run with tsx (hot reload)
-npm run build   # bundle with esbuild
+npm run build   # bundle with esbuild -> self-contained dist/server.cjs
 npm run lint    # type-check with tsc
 npm test        # run tests with vitest
 ```
