@@ -6,16 +6,17 @@ Requires Node.js 18+ (that is the only runtime requirement).
 
 ## Build the self-contained executable
 
-**This is the point of the project: you end up with a single self-executable
-file named `mysql-mcp-server` on your `PATH`, and nothing else.** Every runtime
-dependency (`@modelcontextprotocol/sdk`, `mysql2`, `node-sql-parser`, `dotenv`)
-is bundled into it, it carries a `#!/usr/bin/env node` shebang, and it is
-marked executable. It runs under a bare `node` with **no `node_modules`
-present** — no package directory, no symlinks, no install step, nothing to keep
-around. Run it by name:
+**This is the point of the project: you end up with self-contained executables
+on your `PATH`, and nothing else.** Every runtime dependency
+(`@modelcontextprotocol/sdk`, `mysql2`, `pg`, `node-sql-parser`, `dotenv`)
+is bundled into each file, each carries a `#!/usr/bin/env node` shebang, and
+each is marked executable. They run under a bare `node` with **no `node_modules`
+present**. `mysql-mcp-server` is the stdio MCP server. `mysql-mcp-cli` is the
+terminal command.
 
 ```bash
 mysql-mcp-server   # starts the stdio MCP server
+mysql-mcp-cli help
 ```
 
 ### The one command
@@ -27,20 +28,19 @@ scripts/install.sh          # or: npm run install:bin
 ```
 
 That script does the whole job: installs the build dependencies, bundles the
-sources, installs the result as `~/.local/bin/mysql-mcp-server`, then **deletes
-`node_modules`** — because it isn't needed at runtime. You are left with
-exactly one executable, named `mysql-mcp-server`.
+sources, installs `~/.local/bin/mysql-mcp-server` and `~/.local/bin/mysql-mcp-cli`,
+then **deletes `node_modules`** — because neither file needs it at runtime.
 
 Options:
 
 ```bash
 scripts/install.sh --bin-dir ~/bin     # install somewhere else (or BIN_DIR=...)
 scripts/install.sh --keep-node-modules # keep deps around for development
-scripts/install.sh --no-build          # just install an already-built dist/server.cjs
+scripts/install.sh --no-build          # just install already-built dist/server.cjs and dist/cli.cjs
 ```
 
-Re-run the script to upgrade. To uninstall, delete the file
-(`rm ~/.local/bin/mysql-mcp-server`).
+Re-run the script to upgrade. To uninstall, delete both files
+(`rm ~/.local/bin/mysql-mcp-server ~/.local/bin/mysql-mcp-cli`).
 
 ### Building it by hand
 
@@ -263,6 +263,20 @@ On a Postgres profile (`MYSQL_DIALECT=postgres`), `show_databases` lists schemas
 - **show_tables** — List all tables in a specific database (requires `database`)
 - **show_create_table** — Show the CREATE TABLE statement for a specific table (requires `table`, supports `database.table` format)
 - **run_select_query** — Run a read-only SELECT query. Single statement only; all tables must be `database.table` (requires `sql`)
+
+## CLI
+
+`mysql-mcp-cli` runs the same tools as the MCP server and then exits. `--connection` selects a profile. Leave it off to use `default`.
+
+```bash
+mysql-mcp-cli show-databases
+mysql-mcp-cli show-databases --connection pg1
+mysql-mcp-cli show-tables app
+mysql-mcp-cli show-create-table app.users
+mysql-mcp-cli query 'SELECT id FROM app.users LIMIT 10'
+```
+
+On a Postgres profile, `show-tables` takes a schema name and `query` requires `schema.table`. Exit 0 prints the tool result on stdout. Exit 1 is a tool or parameter error on stderr. Exit 2 is a bad command line.
 
 ## Development
 

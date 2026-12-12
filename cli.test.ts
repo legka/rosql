@@ -1,0 +1,86 @@
+import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
+
+describe("mysql-mcp-cli", () => {
+  let createPool: ReturnType<typeof vi.fn>;
+  let executeCli: (typeof import("./src/cli.js"))["executeCli"];
+  let loadProjectEnv: (typeof import("./src/env.js"))["loadProjectEnv"];
+
+  beforeEach(async () => {
+    vi.resetModules();
+    vi.stubEnv("NODE_ENV", "test");
+    vi.stubEnv("MYSQL_ENV", "/tmp/does-not-exist-cli.env");
+    vi.stubEnv("MYSQL_HOST", "default-host");
+    vi.stubEnv("MYSQL_USER", "testuser");
+    vi.stubEnv("MYSQL_PASSWORD", "testpass");
+    vi.stubEnv("MYSQL_CONNECTIONS", "db1");
+    vi.stubEnv("MYSQL_DB1_HOST", "db1-host");
+    vi.stubEnv("MYSQL_DB1_USER", "db1user");
+    createPool = vi.fn().mockImplementation((config: { host?: string }) => ({
+      query: vi.fn().mockResolvedValue([[{ Database: config.host }], []]),
+      end: vi.fn().mockResolvedValue(undefined),
+      escapeId: (value: string) => `\`${value}\``,
+      getConnection: vi.fn(),
+    }));
+    vi.doMock("mysql2/promise", () => ({ default: { createPool } }));
+    ({ executeCli } = await import("./src/cli.js"));
+    ({ loadProjectEnv } = await import("./src/env.js"));
+  });
+
+  afterEach(() => {
+    vi.doUnmock("mysql2/promise");
+  });
+
+  it("prints help on stdout and does not open a pool", async () => {
+    const result = await executeCli(["help"]);
+    expect(result.code).toBe(0);
+    expect(result.stdout).toContain("show-databases");
+    expect(result.stderr).toBe("");
+    expect(createPool).not.toHaveBeenCalled();
+  });
+
+  it("uses the default profile when --connection is omitted", async () => {
+    const result = await executeCli(["show-databases"]);
+    expect(result.code).toBe(0);
+    expect(result.stdout).toContain("default-host");
+    expect(createPool).toHaveBeenCalledWith(expect.objectContaining({ host: "default-host" }));
+  });
+
+  it("passes --connection through to the tool", async () => {
+    const result = await executeCli(["show-databases", "--connection", "db1"]);
+    expect(result.code).toBe(0);
+    expect(createPool).toHaveBeenCalledWith(expect.objectContaining({ host: "db1-host" }));
+  });
+
+  it("sends query SQL to run_select_query and returns the parameter error", async () => {
+    const result = await executeCli(["query", "SELECT * FROM users"]);
+    expect(result.code).toBe(1);
+    expect(result.stdout).toBe("");
+    expect(result.stderr).toContain("fully qualified");
+  });
+
+  it("exits 2 when show-tables has no database", async () => {
+    const result = await executeCli(["show-tables"]);
+    expect(result.code).toBe(2);
+    expect(result.stderr).toContain("show-tables requires");
+    expect(createPool).not.toHaveBeenCalled();
+  });
+
+  it("exits 2 for an unknown command", async () => {
+    const result = await executeCli(["drop-database"]);
+    expect(result.code).toBe(2);
+    expect(result.stderr).toContain("Unknown command");
+    expect(createPool).not.toHaveBeenCalled();
+  });
+
+  it("exits 1 for an unknown profile", async () => {
+    const result = await executeCli(["show-databases", "-c", "missing"]);
+    expect(result.code).toBe(1);
+    expect(result.stderr).toContain('Unknown connection "missing"');
+  });
+
+  it("does not write a dotenv status line to stdout", () => {
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
+    loadProjectEnv();
+    expect(log).not.toHaveBeenCalled();
+  });
+});
