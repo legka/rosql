@@ -39,8 +39,9 @@ export const CONFIG_FIELDS: ConfigField[] = [
   { key: "port", scope: "both", defaultText: "3306 for mysql, 5432 for postgres", description: "Database port" },
   { key: "database", scope: "both", defaultText: "postgres on Postgres profiles", description: "Database name. MySQL profiles ignore it" },
   { key: "user", scope: "both", defaultText: "none", description: "Login user" },
-  { key: "password", scope: "both", defaultText: "none", description: "Login password. Do not set this and password_env" },
+  { key: "password", scope: "both", defaultText: "none", description: "Login password. Set only one of password, password_env, and password_base64" },
   { key: "password_env", scope: "both", defaultText: "none", description: "Name of an environment variable that holds the password" },
+  { key: "password_base64", scope: "both", defaultText: "none", description: "Standard base64 of the UTF-8 password" },
   { key: "ssl", scope: "both", defaultText: "false", description: "true enables TLS" },
   { key: "ssl_ca", scope: "both", defaultText: "none", description: "CA certificate file. Required when ssl is true and verification is on" },
   { key: "ssl_reject_unauthorized", scope: "both", defaultText: "true", description: "false skips server certificate verification" },
@@ -151,14 +152,35 @@ function sslFrom(bag: Record<string, string | undefined>): object | undefined {
   };
 }
 
+function decodePasswordBase64(raw: string): string {
+  if (!raw) throw new ConnectionConfigError("password_base64 must not be empty");
+  if (!/^[A-Za-z0-9+/]+={0,2}$/.test(raw) || raw.length % 4 === 1) {
+    throw new ConnectionConfigError("password_base64 is not valid base64");
+  }
+  if (raw.includes("=") && raw.length % 4 !== 0) {
+    throw new ConnectionConfigError("password_base64 is not valid base64");
+  }
+  const decoded = Buffer.from(raw, "base64");
+  const given = raw.replace(/=+$/, "");
+  const canonical = decoded.toString("base64").replace(/=+$/, "");
+  if (given !== canonical) throw new ConnectionConfigError("password_base64 is not valid base64");
+  try {
+    return new TextDecoder("utf-8", { fatal: true }).decode(decoded);
+  } catch {
+    throw new ConnectionConfigError("password_base64 must decode to UTF-8");
+  }
+}
+
 function passwordFrom(bag: Record<string, string | undefined>, env: Record<string, string | undefined>): string | undefined {
-  if (bag.password !== undefined && bag.password_env !== undefined) {
-    throw new ConnectionConfigError("Set only one of password and password_env");
+  const sources = ["password", "password_env", "password_base64"].filter((key) => bag[key] !== undefined);
+  if (sources.length > 1) {
+    throw new ConnectionConfigError("Set only one of password, password_env, and password_base64");
   }
   if (bag.password_env !== undefined) {
     if (!bag.password_env) throw new ConnectionConfigError("password_env must name an environment variable");
     return env[bag.password_env];
   }
+  if (bag.password_base64 !== undefined) return decodePasswordBase64(bag.password_base64);
   return bag.password;
 }
 

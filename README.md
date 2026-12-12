@@ -146,6 +146,7 @@ dialect = mysql
 host = localhost
 user = mcp_user
 password_env = MYSQL_PASSWORD
+# password_base64 = c2VjcmV0
 
 [pg1]
 title = App Postgres

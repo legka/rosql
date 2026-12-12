@@ -69,9 +69,23 @@ describe("profilesFromIni", () => {
     expect(() => profilesFromIni("[local]\nfoo = 1\n")).toThrow('Unknown setting "foo"');
   });
 
-  it("rejects setting both password forms", () => {
+  it("rejects setting more than one password source", () => {
     expect(() => profilesFromIni("[local]\npassword = a\npassword_env = B\n")).toThrow(
-      "Set only one of password and password_env"
+      "Set only one of password, password_env, and password_base64"
+    );
+    expect(() => profilesFromIni("[local]\npassword = a\npassword_base64 = YQ==\n")).toThrow(
+      "Set only one of password, password_env, and password_base64"
+    );
+  });
+
+  it("decodes password_base64 as UTF-8", () => {
+    const profile = profilesFromIni("[local]\npassword_base64 = c2VjcmV0\n").profiles[0];
+    expect(profile.password).toBe("secret");
+  });
+
+  it("rejects invalid password_base64", () => {
+    expect(() => profilesFromIni("[local]\npassword_base64 = not base64!\n")).toThrow(
+      "password_base64 is not valid base64"
     );
   });
 
@@ -108,6 +122,7 @@ describe("formatConfigHelp", () => {
     expect(help).toContain("timeout_ms");
     expect(help).toContain("explain_mode");
     expect(help).toContain("password_env");
+    expect(help).toContain("password_base64");
     expect(help).toContain("~/.rosql/config.ini");
   });
 });
