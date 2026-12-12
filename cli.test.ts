@@ -1,3 +1,6 @@
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 
 describe("mysql-mcp-cli", () => {
@@ -34,6 +37,9 @@ describe("mysql-mcp-cli", () => {
     const result = await executeCli(["help"]);
     expect(result.code).toBe(0);
     expect(result.stdout).toContain("show-databases");
+    expect(result.stdout).toContain("[common]");
+    expect(result.stdout).toContain("title");
+    expect(result.stdout).toContain("max_rows");
     expect(result.stderr).toBe("");
     expect(createPool).not.toHaveBeenCalled();
   });
@@ -76,6 +82,32 @@ describe("mysql-mcp-cli", () => {
     const result = await executeCli(["show-databases", "-c", "missing"]);
     expect(result.code).toBe(1);
     expect(result.stderr).toContain('Unknown connection "missing"');
+  });
+
+  it("uses default_profile from the config file", async () => {
+    const file = path.join(os.tmpdir(), `mcp-config-${process.pid}.ini`);
+    fs.writeFileSync(file, "[common]\ndefault_profile = pg1\n\n[pg1]\nhost = file-host\nuser = file-user\n");
+    vi.stubEnv("MYSQL_CONFIG", file);
+    try {
+      const result = await executeCli(["show-databases"]);
+      expect(result.code).toBe(0);
+      expect(createPool).toHaveBeenCalledWith(expect.objectContaining({ host: "file-host", user: "file-user" }));
+    } finally {
+      fs.unlinkSync(file);
+    }
+  });
+
+  it("rejects connection common because that section is not a profile", async () => {
+    const file = path.join(os.tmpdir(), `mcp-config-common-${process.pid}.ini`);
+    fs.writeFileSync(file, "[common]\ndefault_profile = pg1\n\n[pg1]\nhost = file-host\n");
+    vi.stubEnv("MYSQL_CONFIG", file);
+    try {
+      const result = await executeCli(["show-databases", "--connection", "common"]);
+      expect(result.code).toBe(1);
+      expect(result.stderr).toContain('Unknown connection "common"');
+    } finally {
+      fs.unlinkSync(file);
+    }
   });
 
   it("does not write a dotenv status line to stdout", () => {

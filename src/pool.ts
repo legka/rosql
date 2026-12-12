@@ -3,13 +3,13 @@ import mysql from "mysql2/promise";
 import pg from "pg";
 import {
   IDLE_MAX,
-  getQueryConfig,
-  loadConnectionProfiles,
   mysqlVar,
   parseIdleTimeout,
   UnknownConnectionError,
   type ConnectionProfile,
+  type QueryConfig,
 } from "./config.js";
+import { loadRuntimeConfig } from "./profile-file.js";
 
 export interface DbConnection {
   query(sql: string | { sql: string; timeout?: number }): Promise<[any[], any[] | undefined]>;
@@ -18,6 +18,7 @@ export interface DbConnection {
 
 export interface DbPool {
   dialect: "mysql" | "postgres";
+  limits: QueryConfig;
   query(sql: string): Promise<[any[], any]>;
   escapeId(name: string): string;
   getConnection(): Promise<DbConnection>;
@@ -38,9 +39,10 @@ function quotePgIdent(name: string): string {
   return name.split(".").map((part) => pg.escapeIdentifier(part)).join(".");
 }
 
-function wrapMysql(pool: mysql.Pool): DbPool {
+function wrapMysql(pool: mysql.Pool, limits: QueryConfig): DbPool {
   return {
     dialect: "mysql",
+    limits,
     query: (sql) => pool.query(sql) as Promise<[any[], any]>,
     escapeId: (name) => pool.escapeId(name),
     async getConnection() {
@@ -54,9 +56,10 @@ function wrapMysql(pool: mysql.Pool): DbPool {
   };
 }
 
-function wrapPg(pool: pg.Pool): DbPool {
+function wrapPg(pool: pg.Pool, limits: QueryConfig): DbPool {
   return {
     dialect: "postgres",
+    limits,
     query: async (sql) => {
       const result = await pool.query(sql);
       return [result.rows, result.fields];
@@ -126,8 +129,7 @@ function idleTimeoutFor(profile: ConnectionProfile | undefined): number {
 
 /** Resets the idle-close timer for one profile. No-arg calls target `default`. */
 export function scheduleIdleClose(name = "default") {
-  const profiles = loadConnectionProfiles();
-  const profile = profiles.find((item) => item.name === name);
+  const profile = loadRuntimeConfig().profiles.find((item) => item.name === name);
   const timeout = idleTimeoutFor(profile);
   const slot = getSlot(name);
   if (slot.idleTimer) clearTimeout(slot.idleTimer);
@@ -149,7 +151,7 @@ export function scheduleIdleClose(name = "default") {
  * No-arg calls return the `default` profile. The name is matched case-insensitively.
  */
 function openPool(profile: ConnectionProfile): DbPool {
-  const ssl = buildSslConfig(process.env, profile.prefix);
+  const ssl = profile.sslSource === "resolved" ? profile.resolvedSsl : buildSslConfig(process.env, profile.prefix);
   if (profile.dialect === "postgres") {
     return wrapPg(new pg.Pool({
       host: profile.host,
@@ -159,8 +161,8 @@ function openPool(profile: ConnectionProfile): DbPool {
       database: profile.database,
       max: profile.connectionLimit,
       ssl,
-      statement_timeout: getQueryConfig().timeoutMs,
-    }));
+      statement_timeout: profile.query.timeoutMs,
+    }), profile.query);
   }
   return wrapMysql(mysql.createPool({
     host: profile.host,
@@ -170,16 +172,17 @@ function openPool(profile: ConnectionProfile): DbPool {
     connectionLimit: profile.connectionLimit,
     multipleStatements: false,
     ssl,
-  }));
+  }), profile.query);
 }
 
-export function getPool(name = "default"): DbPool {
+export function getPool(name?: string): DbPool {
   if (shuttingDown) throw new Error("Server is shutting down");
-  const profiles = loadConnectionProfiles();
-  const key = name.toLowerCase();
+  const runtime = loadRuntimeConfig();
+  const key = (name === undefined ? runtime.defaultName : name).toLowerCase();
+  const profiles = runtime.profiles;
   const profile = profiles.find((item) => item.name === key);
   if (!profile) {
-    throw new UnknownConnectionError(name, profiles.map((item) => item.name));
+    throw new UnknownConnectionError(name ?? key, profiles.map((item) => item.name));
   }
   const slot = getSlot(key);
   if (!slot.pool) {

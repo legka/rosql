@@ -1,5 +1,6 @@
 import { McpError } from "@modelcontextprotocol/sdk/types.js";
 import { loadProjectEnv } from "./env.js";
+import { formatConfigHelp } from "./profile-file.js";
 import { shutdown } from "./pool.js";
 import { handleCallTool } from "./tools.js";
 
@@ -13,6 +14,8 @@ Commands:
   help
 
 --connection, -c   Profile name. Omit it to use the default profile.
+
+${formatConfigHelp()}
 `;
 
 export interface CliResult {

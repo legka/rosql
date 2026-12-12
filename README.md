@@ -132,6 +132,35 @@ overwrites the symlink and package directory. To uninstall:
 
 ## Configuration
 
+Profiles live in `~/.mysql-mcp-server/config.ini`. `[common]` holds defaults. Every other section is a profile: its name is the connection id, and `title` and `description` are display text. A profile replaces only the keys it sets. `mysql-mcp-cli help` prints the layout and every parameter.
+
+```ini
+[common]
+default_profile = local
+max_rows = 1000
+
+[local]
+title = Local MySQL
+description = Read-only account on this machine
+dialect = mysql
+host = localhost
+user = mcp_user
+password_env = MYSQL_PASSWORD
+
+[pg1]
+title = App Postgres
+dialect = postgres
+host = db.internal
+database = app
+user = mcp_user
+password_env = PG1_PASSWORD
+max_rows = 100
+```
+
+Set `MYSQL_CONFIG` to point at a different file. When no file is present, the `MYSQL_*` variables below are the fallback.
+
+## Environment fallback
+
 Settings are loaded with the following priority (highest first):
 
 1. Environment variables already set in the process

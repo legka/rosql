@@ -5,7 +5,7 @@ import {
   type Tool,
 } from "@modelcontextprotocol/sdk/types.js";
 import { getPool } from "./pool.js";
-import { ConnectionConfigError, UnknownConnectionError, getQueryConfig } from "./config.js";
+import { ConnectionConfigError, UnknownConnectionError } from "./config.js";
 import { validateDatabaseName, validateTableName, quoteIdentifier } from "./validation.js";
 import { validateSelectQuery } from "./query-validation.js";
 import { readPostgresExplain, validatePostgresSelectQuery } from "./postgres-query-validation.js";
@@ -286,7 +286,7 @@ async function handleRunSelectQuery(db: ReturnType<typeof getPool>, args: Record
     maxExplainRows,
     explainMode,
     maxOffset,
-  } = getQueryConfig();
+  } = db.limits;
 
   if (db.dialect === "postgres") {
     return runPostgresSelect(db, sql, {
@@ -400,7 +400,7 @@ function poolFor(args: Record<string, unknown> | undefined) {
     throw new McpError(ErrorCode.InvalidParams, "connection must be a string");
   }
   try {
-    return getPool(raw === undefined ? "default" : raw);
+    return getPool(raw);
   } catch (error: unknown) {
     if (error instanceof ConnectionConfigError || error instanceof UnknownConnectionError) {
       throw new McpError(ErrorCode.InvalidParams, error.message);

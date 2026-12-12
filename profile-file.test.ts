@@ -1,0 +1,94 @@
+import { describe, it, expect } from "vitest";
+import { ConnectionConfigError } from "./src/config.js";
+import { formatConfigHelp, profilesFromIni } from "./src/profile-file.js";
+
+const file = `
+[common]
+default_profile = local
+max_rows = 1000
+timeout_ms = 30000
+ssl = false
+
+[local]
+title = Local MySQL
+description = Read-only account on this machine
+dialect = mysql
+host = db.local
+user = mcp_user
+password_env = MYSQL_PASSWORD
+
+[pg1]
+title = App Postgres
+description = Production app database
+dialect = postgres
+host = pg.internal
+database = app
+user = mcp_user
+password = secret
+max_rows = 100
+`;
+
+describe("profilesFromIni", () => {
+  const loaded = () => profilesFromIni(file, { MYSQL_PASSWORD: "from-env" });
+
+  it("uses common defaults and lets a profile replace one key", () => {
+    const { profiles, defaultName } = loaded();
+    expect(defaultName).toBe("local");
+    const local = profiles.find((profile) => profile.name === "local");
+    const pg1 = profiles.find((profile) => profile.name === "pg1");
+    expect(local?.query.maxRows).toBe(1000);
+    expect(local?.query.timeoutMs).toBe(30000);
+    expect(pg1?.query.maxRows).toBe(100);
+    expect(pg1?.query.timeoutMs).toBe(30000);
+  });
+
+  it("keeps the section id and stores title and description", () => {
+    const pg1 = loaded().profiles.find((profile) => profile.name === "pg1");
+    expect(pg1).toMatchObject({
+      title: "App Postgres",
+      description: "Production app database",
+      dialect: "postgres",
+      database: "app",
+      port: 5432,
+      password: "secret",
+    });
+  });
+
+  it("reads password_env from the environment", () => {
+    const local = loaded().profiles.find((profile) => profile.name === "local");
+    expect(local?.password).toBe("from-env");
+  });
+
+  it("does not expose common as a profile", () => {
+    expect(loaded().profiles.map((profile) => profile.name)).toEqual(["local", "pg1"]);
+  });
+
+  it("rejects an unknown setting", () => {
+    expect(() => profilesFromIni("[local]\nfoo = 1\n")).toThrow(ConnectionConfigError);
+    expect(() => profilesFromIni("[local]\nfoo = 1\n")).toThrow('Unknown setting "foo"');
+  });
+
+  it("rejects setting both password forms", () => {
+    expect(() => profilesFromIni("[local]\npassword = a\npassword_env = B\n")).toThrow(
+      "Set only one of password and password_env"
+    );
+  });
+
+  it("requires default_profile when several profiles have no default name", () => {
+    expect(() => profilesFromIni("[a]\nhost = h\n\n[b]\nhost = h\n")).toThrow("Set default_profile");
+  });
+});
+
+describe("formatConfigHelp", () => {
+  it("shows the file structure and every parameter group", () => {
+    const help = formatConfigHelp();
+    expect(help).toContain("[common]");
+    expect(help).toContain("default_profile = local");
+    expect(help).toContain("title");
+    expect(help).toContain("description");
+    expect(help).toContain("max_rows");
+    expect(help).toContain("timeout_ms");
+    expect(help).toContain("explain_mode");
+    expect(help).toContain("password_env");
+  });
+});

@@ -85,6 +85,8 @@ export type ConnectionDialect = "mysql" | "postgres";
 
 export interface ConnectionProfile {
   name: string;
+  title?: string;
+  description?: string;
   dialect: ConnectionDialect;
   /** Empty for the default profile; otherwise the uppercased name, e.g. `DB1`. */
   prefix: string;
@@ -96,6 +98,11 @@ export interface ConnectionProfile {
   password: string | undefined;
   connectionLimit: number;
   idleTimeoutMs: number;
+  /** Resolved query limits, after `[common]` defaults and per-profile overrides. */
+  query: QueryConfig;
+  /** Env profiles read SSL from `MYSQL_*` at pool creation. File profiles carry the result. */
+  sslSource: "env" | "resolved";
+  resolvedSsl?: object;
 }
 
 export class ConnectionConfigError extends Error {
@@ -141,6 +148,8 @@ function profileFrom(env: Env, name: string, prefix: string): ConnectionProfile 
     password: env[mysqlVar(prefix, "PASSWORD")],
     connectionLimit: parseConnectionLimit(env[mysqlVar(prefix, "CONNECTION_LIMIT")]),
     idleTimeoutMs: parseIdleTimeout(env[mysqlVar(prefix, "IDLE_TIMEOUT_MS")]),
+    query: getQueryConfig(env),
+    sslSource: "env",
   };
 }
 

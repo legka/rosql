@@ -1,0 +1,48 @@
+# profile-config
+
+## Purpose
+
+Lets operators describe every database profile in one file, with shared defaults, per-profile overrides, and a help page that lists the file layout and every parameter.
+
+## Requirements
+
+### Requirement: Profile file location
+When `MYSQL_CONFIG` is set, the server SHALL read that file. Otherwise, when `~/.mysql-mcp-server/config.ini` exists, the server SHALL read it. The file SHALL use `[section]` headers and `key = value` lines.
+
+#### Scenario: Explicit path
+- **WHEN** `MYSQL_CONFIG` points at a profile file
+- **THEN** profiles are loaded from that file
+
+### Requirement: Common defaults and profiles
+`[common]` SHALL be the only reserved section and SHALL supply defaults. Every other section SHALL be a profile whose id is the section name. A profile SHALL replace only the keys it sets. `title` and `description` SHALL be profile fields. `default_profile` SHALL name the profile used when a call omits `connection`.
+
+#### Scenario: Shared limit overridden by one profile
+- **WHEN** `[common]` sets `max_rows` to 1000 and `[pg1]` sets `max_rows` to 100
+- **THEN** `pg1` uses 100 and a profile that omits `max_rows` uses 1000
+
+#### Scenario: Title is not the id
+- **WHEN** a section is named `pg1` and sets `title` to `App Postgres`
+- **THEN** the connection id is `pg1` and the title is `App Postgres`
+
+#### Scenario: Reserved name is not a profile
+- **WHEN** the file has `[common]` and `[pg1]`
+- **THEN** `common` is not a profile id
+- **AND** a call with `connection` set to `common` fails
+
+#### Scenario: Default profile
+- **WHEN** `[common]` sets `default_profile` to `local` and a call omits `connection`
+- **THEN** the call uses the `local` profile
+
+### Requirement: Fallback to environment variables
+When `MYSQL_CONFIG` is unset and `~/.mysql-mcp-server/config.ini` does not exist, profiles SHALL still be loaded from the `MYSQL_*` variables.
+
+#### Scenario: No config file
+- **WHEN** no profile file is present and `MYSQL_HOST` is set
+- **THEN** the default profile uses that host
+
+### Requirement: Help lists the config
+`mysql-mcp-cli help` SHALL print a config section that shows the `[common]` and profile structure and every accepted parameter, including where the parameter may appear and its default.
+
+#### Scenario: Help shows the structure and a parameter
+- **WHEN** the user runs `mysql-mcp-cli help`
+- **THEN** stdout contains `[common]`, `title`, and `max_rows`
