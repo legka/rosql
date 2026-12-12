@@ -313,7 +313,8 @@ On a Postgres profile, `show-tables` takes a schema name and `query` requires `s
 npm run dev     # run with tsx (hot reload)
 npm run build   # bundle with esbuild -> self-contained dist/server.cjs
 npm run lint    # type-check with tsc
-npm test        # run tests with vitest
+npm test                 # unit tests; does not start databases
+npm run test:integration # MySQL 8.4 and Postgres 16 in Docker, then the tools and the CLI
 ```
 
 ## Upgrading from mysql-schema-mcp-server
