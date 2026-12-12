@@ -902,6 +902,24 @@ describe("loadConnectionProfiles", () => {
     expect(profiles.map((profile) => profile.name)).toEqual(["default"]);
   });
 
+  it("selects postgres from MYSQL_DIALECT and defaults the port and database", () => {
+    const profiles = loadConnectionProfiles({
+      MYSQL_DIALECT: "postgresql",
+      MYSQL_CONNECTIONS: "pg1",
+      MYSQL_PG1_DIALECT: "postgres",
+      MYSQL_PG1_PORT: "5433",
+      MYSQL_PG1_DATABASE: "app",
+    });
+    expect(profiles[0]).toMatchObject({ dialect: "postgres", port: 5432, database: "postgres" });
+    expect(profiles[1]).toMatchObject({ name: "pg1", dialect: "postgres", port: 5433, database: "app" });
+  });
+
+  it("rejects an unknown dialect before a pool would open", () => {
+    expect(() => loadConnectionProfiles({ MYSQL_DIALECT: "sqlite" })).toThrow(
+      'Invalid dialect "sqlite". Expected mysql or postgres'
+    );
+  });
+
   it("rejects the reserved name default, duplicates, and bad tokens", () => {
     expect(() => loadConnectionProfiles({ MYSQL_CONNECTIONS: "default" })).toThrow(ConnectionConfigError);
     expect(() => loadConnectionProfiles({ MYSQL_CONNECTIONS: "default" })).toThrow(
@@ -1054,6 +1072,34 @@ describe("tool connection argument", () => {
     ).rejects.toThrow(/connection must be a string/);
   });
 
+  it("opens a pg pool for a postgres profile and does not call mysql.createPool", async () => {
+    vi.resetModules();
+    const createPool = vi.fn();
+    vi.doMock("mysql2/promise", () => ({ default: { createPool } }));
+    const Pool = vi.fn(function Pool(this: { end: ReturnType<typeof vi.fn>; query: ReturnType<typeof vi.fn>; connect: ReturnType<typeof vi.fn> }) {
+      this.end = vi.fn().mockResolvedValue(undefined);
+      this.query = vi.fn();
+      this.connect = vi.fn();
+    });
+    vi.doMock("pg", () => ({ default: { Pool, escapeIdentifier: (value: string) => `"${value}"` } }));
+    vi.stubEnv("NODE_ENV", "test");
+    vi.stubEnv("MYSQL_DIALECT", "postgres");
+    vi.stubEnv("MYSQL_HOST", "pg-host");
+    vi.stubEnv("MYSQL_USER", "pguser");
+    const mod = await import("./src/pool.js");
+    const pool = mod.getPool();
+    expect(pool.dialect).toBe("postgres");
+    expect(createPool).not.toHaveBeenCalled();
+    expect(Pool).toHaveBeenCalledWith(expect.objectContaining({
+      host: "pg-host",
+      port: 5432,
+      database: "postgres",
+      user: "pguser",
+    }));
+    vi.doUnmock("mysql2/promise");
+    vi.doUnmock("pg");
+  });
+
   it("rejects an invalid MYSQL_CONNECTIONS list without opening a pool", async () => {
     vi.stubEnv("MYSQL_CONNECTIONS", "db-1");
     await expect(
@@ -1063,5 +1109,92 @@ describe("tool connection argument", () => {
       } as any)
     ).rejects.toThrow(/Invalid connection name "db-1"/);
     expect(createPool).not.toHaveBeenCalled();
+  });
+});
+
+describe("postgres tools", () => {
+  let query: ReturnType<typeof vi.fn>;
+  let connectQuery: ReturnType<typeof vi.fn>;
+  let handleCallTool: (typeof import("./src/server.js"))["handleCallTool"];
+
+  beforeEach(async () => {
+    vi.resetModules();
+    query = vi.fn().mockResolvedValue({ rows: [{ schema: "app" }], fields: [] });
+    connectQuery = vi.fn();
+    const client = { query: connectQuery, release: vi.fn() };
+    const Pool = vi.fn(function Pool(this: { query: typeof query; connect: ReturnType<typeof vi.fn>; end: ReturnType<typeof vi.fn> }) {
+      this.query = query;
+      this.connect = vi.fn().mockResolvedValue(client);
+      this.end = vi.fn().mockResolvedValue(undefined);
+    });
+    vi.doMock("pg", () => ({ default: { Pool, escapeIdentifier: (value: string) => `"${value}"` } }));
+    vi.stubEnv("NODE_ENV", "test");
+    vi.stubEnv("MYSQL_DIALECT", "postgres");
+    vi.stubEnv("MYSQL_HOST", "pg-host");
+    vi.stubEnv("MYSQL_USER", "pguser");
+    vi.stubEnv("MYSQL_PASSWORD", "pgpass");
+    const mod = await import("./src/server.js");
+    handleCallTool = mod.handleCallTool;
+  });
+
+  afterEach(() => {
+    vi.doUnmock("pg");
+  });
+
+  it("lists schemas instead of running SHOW DATABASES", async () => {
+    const result = await handleCallTool({
+      method: "tools/call",
+      params: { name: "show_databases" },
+    } as any);
+    const sql = query.mock.calls[0][0] as string;
+    expect(sql).toContain("pg_catalog.pg_namespace");
+    expect(sql).not.toContain("SHOW DATABASES");
+    expect(result.content[0].text).toContain("app");
+  });
+
+  it("lists relations in the schema named by database", async () => {
+    query.mockResolvedValue({ rows: [{ table_name: "users" }], fields: [] });
+    await handleCallTool({
+      method: "tools/call",
+      params: { name: "show_tables", arguments: { database: "app" } },
+    } as any);
+    expect(query.mock.calls[0][0]).toContain("n.nspname = 'app'");
+  });
+
+  it("requires schema.table for show_create_table", async () => {
+    await expect(
+      handleCallTool({
+        method: "tools/call",
+        params: { name: "show_create_table", arguments: { table: "users" } },
+      } as any)
+    ).rejects.toThrow(/schema\.table/);
+    expect(query).not.toHaveBeenCalled();
+  });
+
+  it("runs a qualified select inside a read-only transaction and JSON explain", async () => {
+    connectQuery.mockImplementation(async (sql: string) => {
+      if (sql.startsWith("EXPLAIN")) {
+        return {
+          rows: [{ "QUERY PLAN": [{ Plan: { "Node Type": "Index Scan", "Plan Rows": 1, Plans: [] } }] }],
+          fields: [],
+        };
+      }
+      if (sql.startsWith("SELECT")) {
+        return { rows: [{ id: 1 }], fields: [{ name: "id" }] };
+      }
+      return { rows: [], fields: [] };
+    });
+    const result = await handleCallTool({
+      method: "tools/call",
+      params: { name: "run_select_query", arguments: { sql: "SELECT id FROM app.users" } },
+    } as any);
+    const calls = connectQuery.mock.calls.map((call) => String(call[0]));
+    expect(calls[0]).toBe("BEGIN READ ONLY");
+    expect(calls[1]).toMatch(/^SET LOCAL statement_timeout = /);
+    expect(calls[2].startsWith("EXPLAIN (FORMAT JSON) ")).toBe(true);
+    expect(calls[2]).not.toContain("ANALYZE");
+    expect(calls).toContain("COMMIT");
+    expect(result.isError).toBeUndefined();
+    expect(result.content[0].text).toContain('"id"');
   });
 });

@@ -1,7 +1,9 @@
 import fs from "fs";
 import mysql from "mysql2/promise";
+import pg from "pg";
 import {
   IDLE_MAX,
+  getQueryConfig,
   loadConnectionProfiles,
   mysqlVar,
   parseIdleTimeout,
@@ -9,15 +11,71 @@ import {
   type ConnectionProfile,
 } from "./config.js";
 
+export interface DbConnection {
+  query(sql: string | { sql: string; timeout?: number }): Promise<[any[], any[] | undefined]>;
+  release(): void;
+}
+
+export interface DbPool {
+  dialect: "mysql" | "postgres";
+  query(sql: string): Promise<[any[], any]>;
+  escapeId(name: string): string;
+  getConnection(): Promise<DbConnection>;
+  end(): Promise<void>;
+}
+
 const sslCaCache = new Map<string, Buffer>();
 
 type Env = Record<string, string | undefined>;
 
 type Slot = {
-  pool: mysql.Pool | null;
+  pool: DbPool | null;
   idleTimer: ReturnType<typeof setTimeout> | null;
   generation: number;
 };
+
+function quotePgIdent(name: string): string {
+  return name.split(".").map((part) => pg.escapeIdentifier(part)).join(".");
+}
+
+function wrapMysql(pool: mysql.Pool): DbPool {
+  return {
+    dialect: "mysql",
+    query: (sql) => pool.query(sql) as Promise<[any[], any]>,
+    escapeId: (name) => pool.escapeId(name),
+    async getConnection() {
+      const conn = await pool.getConnection();
+      return {
+        query: (sql) => conn.query(sql as any) as Promise<[any[], any[] | undefined]>,
+        release: () => conn.release(),
+      };
+    },
+    end: () => pool.end(),
+  };
+}
+
+function wrapPg(pool: pg.Pool): DbPool {
+  return {
+    dialect: "postgres",
+    query: async (sql) => {
+      const result = await pool.query(sql);
+      return [result.rows, result.fields];
+    },
+    escapeId: quotePgIdent,
+    async getConnection() {
+      const client = await pool.connect();
+      return {
+        query: async (sql) => {
+          const text = typeof sql === "string" ? sql : sql.sql;
+          const result = await client.query(text);
+          return [result.rows, result.fields];
+        },
+        release: () => client.release(),
+      };
+    },
+    end: () => pool.end(),
+  };
+}
 
 const slots = new Map<string, Slot>();
 let shuttingDown = false;
@@ -90,7 +148,32 @@ export function scheduleIdleClose(name = "default") {
  * Returns the profile's pool, creating it on first use.
  * No-arg calls return the `default` profile. The name is matched case-insensitively.
  */
-export function getPool(name = "default"): mysql.Pool {
+function openPool(profile: ConnectionProfile): DbPool {
+  const ssl = buildSslConfig(process.env, profile.prefix);
+  if (profile.dialect === "postgres") {
+    return wrapPg(new pg.Pool({
+      host: profile.host,
+      port: profile.port,
+      user: profile.user,
+      password: profile.password,
+      database: profile.database,
+      max: profile.connectionLimit,
+      ssl,
+      statement_timeout: getQueryConfig().timeoutMs,
+    }));
+  }
+  return wrapMysql(mysql.createPool({
+    host: profile.host,
+    port: profile.port,
+    user: profile.user,
+    password: profile.password,
+    connectionLimit: profile.connectionLimit,
+    multipleStatements: false,
+    ssl,
+  }));
+}
+
+export function getPool(name = "default"): DbPool {
   if (shuttingDown) throw new Error("Server is shutting down");
   const profiles = loadConnectionProfiles();
   const key = name.toLowerCase();
@@ -100,16 +183,7 @@ export function getPool(name = "default"): mysql.Pool {
   }
   const slot = getSlot(key);
   if (!slot.pool) {
-    const connectionLimit = profile.connectionLimit;
-    slot.pool = mysql.createPool({
-      host: profile.host,
-      port: profile.port,
-      user: profile.user,
-      password: profile.password,
-      connectionLimit,
-      multipleStatements: false,
-      ssl: buildSslConfig(process.env, profile.prefix),
-    });
+    slot.pool = openPool(profile);
     slot.generation++;
   }
   scheduleIdleClose(key);

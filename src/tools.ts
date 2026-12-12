@@ -8,6 +8,7 @@ import { getPool } from "./pool.js";
 import { ConnectionConfigError, UnknownConnectionError, getQueryConfig } from "./config.js";
 import { validateDatabaseName, validateTableName, quoteIdentifier } from "./validation.js";
 import { validateSelectQuery } from "./query-validation.js";
+import { readPostgresExplain, validatePostgresSelectQuery } from "./postgres-query-validation.js";
 
 /** Every tool returns a single text block; `isError` marks the sanitised database-error response. */
 type ToolResult = {
@@ -18,7 +19,7 @@ type ToolResult = {
 export const TOOL_DEFINITIONS: Tool[] = [
   {
     name: "show_databases",
-    description: "List all databases on the MySQL server",
+    description: "List databases on a MySQL connection, or schemas on a Postgres connection",
     inputSchema: {
       type: "object",
       properties: {
@@ -33,7 +34,7 @@ export const TOOL_DEFINITIONS: Tool[] = [
       type: "object",
       properties: {
         connection: { type: "string", description: "Connection profile name. Omit to use the default profile." },
-        database: { type: "string", description: "The database name" },
+        database: { type: "string", description: "MySQL database name, or Postgres schema name" },
       },
       required: ["database"],
     },
@@ -45,19 +46,19 @@ export const TOOL_DEFINITIONS: Tool[] = [
       type: "object",
       properties: {
         connection: { type: "string", description: "Connection profile name. Omit to use the default profile." },
-        table: { type: "string", description: "The table name (supports database.table format)" },
+        table: { type: "string", description: "Table name. MySQL accepts table or database.table. Postgres requires schema.table" },
       },
       required: ["table"],
     },
   },
   {
     name: "run_select_query",
-    description: "Run a read-only SELECT query. Single statement only; all tables must be database.table. Returns JSON: { rows: Row[], meta: { rowCount, truncated, columns, explain } }. Check meta.truncated before treating results as complete; use meta.columns when rows is empty.",
+    description: "Run a read-only SELECT query. Single statement only. MySQL tables must be database.table. Postgres tables must be schema.table. Returns JSON: { rows: Row[], meta: { rowCount, truncated, columns, explain } }. Check meta.truncated before treating results as complete; use meta.columns when rows is empty.",
     inputSchema: {
       type: "object",
       properties: {
         connection: { type: "string", description: "Connection profile name. Omit to use the default profile." },
-        sql: { type: "string", description: "A single SELECT statement; all table references must be database.table" },
+        sql: { type: "string", description: "A single SELECT. MySQL: database.table. Postgres: schema.table" },
       },
       required: ["sql"],
     },
@@ -65,7 +66,10 @@ export const TOOL_DEFINITIONS: Tool[] = [
 ];
 
 async function handleShowDatabases(db: ReturnType<typeof getPool>) {
-  const [rows] = await db.query("SHOW DATABASES");
+  const sql = db.dialect === "postgres"
+    ? `SELECT nspname AS "schema" FROM pg_catalog.pg_namespace WHERE nspname NOT LIKE 'pg_toast%' AND nspname NOT LIKE 'pg_temp%' ORDER BY 1`
+    : "SHOW DATABASES";
+  const [rows] = await db.query(sql);
   return {
     content: [{ type: "text" as const, text: JSON.stringify(rows, null, 2) }],
   };
@@ -76,7 +80,10 @@ async function handleShowTables(db: ReturnType<typeof getPool>, args: Record<str
   if (typeof database !== "string") throw new McpError(ErrorCode.InvalidParams, "database must be a string");
   const dbErr = validateDatabaseName(database);
   if (dbErr) throw new McpError(ErrorCode.InvalidParams, dbErr);
-  const [rows] = await db.query(`SHOW TABLES FROM ${db.escapeId(database)}`);
+  const sql = db.dialect === "postgres"
+    ? `SELECT c.relname AS table_name FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = '${database}' AND c.relkind IN ('r', 'p', 'v', 'm', 'f') ORDER BY 1`
+    : `SHOW TABLES FROM ${db.escapeId(database)}`;
+  const [rows] = await db.query(sql);
   return {
     content: [{ type: "text" as const, text: JSON.stringify(rows, null, 2) }],
   };
@@ -87,11 +94,182 @@ async function handleShowCreateTable(db: ReturnType<typeof getPool>, args: Recor
   if (typeof table !== "string") throw new McpError(ErrorCode.InvalidParams, "table must be a string");
   const tblErr = validateTableName(table);
   if (tblErr) throw new McpError(ErrorCode.InvalidParams, tblErr);
+  if (db.dialect === "postgres") {
+    const parts = table.split(".");
+    if (parts.length !== 2) {
+      throw new McpError(ErrorCode.InvalidParams, "Postgres table must be schema.table");
+    }
+    const [schema, relation] = parts;
+    const [rows] = await db.query(
+      `SELECT c.relname AS "Table", ` +
+      `'CREATE TABLE ' || quote_ident(n.nspname) || '.' || quote_ident(c.relname) || ' (' || ` +
+      `COALESCE((SELECT string_agg(quote_ident(a.attname) || ' ' || pg_catalog.format_type(a.atttypid, a.atttypmod) || CASE WHEN a.attnotnull THEN ' NOT NULL' ELSE '' END, ', ' ORDER BY a.attnum) FROM pg_catalog.pg_attribute a WHERE a.attrelid = c.oid AND a.attnum > 0 AND NOT a.attisdropped), '') || ` +
+      `COALESCE((SELECT ', ' || string_agg(pg_catalog.pg_get_constraintdef(con.oid), ', ' ORDER BY con.conname) FROM pg_catalog.pg_constraint con WHERE con.conrelid = c.oid), '') || ` +
+      `');' AS "Create Table" ` +
+      `FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace ` +
+      `WHERE n.nspname = '${schema}' AND c.relname = '${relation}'`
+    );
+    return {
+      content: [{ type: "text" as const, text: JSON.stringify(rows, null, 2) }],
+    };
+  }
   const quoted = quoteIdentifier(table);
   const [rows] = await db.query(`SHOW CREATE TABLE ${quoted}`);
   return {
     content: [{ type: "text" as const, text: JSON.stringify(rows, null, 2) }],
   };
+}
+
+function renderSelectEnvelope(
+  rows: any[],
+  fields: any[] | undefined,
+  maxRows: number,
+  maxBytes: number,
+  explain: {
+    estimatedRowsExamined: number;
+    hasFullTableScan: boolean;
+    preflight: string;
+    warnings: string[];
+  }
+): string {
+  const columns = fields
+    ? fields.map((field) => field.name)
+    : (rows.length > 0 ? Object.keys(rows[0]) : []);
+
+  let finalRows = [...rows];
+  let truncated = false;
+  let truncatedReason: "row_limit" | "byte_limit" | undefined;
+  if (finalRows.length >= maxRows) {
+    truncated = true;
+    truncatedReason = "row_limit";
+  }
+
+  const buildEnvelope = (rList: any[], isTrunc: boolean, trReason: typeof truncatedReason) =>
+    JSON.stringify({
+      rows: rList,
+      meta: {
+        rowCount: rList.length,
+        truncated: isTrunc,
+        ...(trReason ? { truncatedReason: trReason } : {}),
+        columns,
+        explain: {
+          estimatedRowsExamined: explain.estimatedRowsExamined,
+          hasFullTableScan: explain.hasFullTableScan,
+          preflight: explain.preflight,
+          ...(explain.warnings.length > 0 ? { warnings: explain.warnings } : {}),
+        },
+      },
+    });
+  const envelopeBytes = (value: string) => Buffer.byteLength(value, "utf8");
+  let envelopeStr = buildEnvelope(finalRows, truncated, truncatedReason);
+
+  if (envelopeBytes(envelopeStr) > maxBytes) {
+    truncated = true;
+    truncatedReason = "byte_limit";
+    let low = 0;
+    let high = finalRows.length;
+    let bestRows: any[] = [];
+    while (low <= high) {
+      const mid = Math.floor((low + high) / 2);
+      const currentSlice = finalRows.slice(0, mid);
+      const currentStr = buildEnvelope(currentSlice, true, "byte_limit");
+      if (envelopeBytes(currentStr) <= maxBytes) {
+        bestRows = currentSlice;
+        low = mid + 1;
+      } else {
+        high = mid - 1;
+      }
+    }
+    finalRows = bestRows;
+    envelopeStr = buildEnvelope(finalRows, true, "byte_limit");
+    const finalEnvelopeBytes = envelopeBytes(envelopeStr);
+    if (finalEnvelopeBytes > maxBytes) {
+      throw new McpError(
+        ErrorCode.InternalError,
+        `Response metadata size (${finalEnvelopeBytes} bytes) exceeds maximum allowed size of ${maxBytes} bytes`
+      );
+    }
+  }
+  return envelopeStr;
+}
+
+async function runPostgresSelect(
+  db: ReturnType<typeof getPool>,
+  sql: string,
+  limits: {
+    maxRows: number;
+    timeoutMs: number;
+    maxBytes: number;
+    maxLength: number;
+    maxExplainRows: number;
+    explainMode: "reject" | "warn";
+    maxOffset: number;
+  }
+) {
+  const valResult = validatePostgresSelectQuery(sql, limits.maxLength, limits.maxRows, limits.maxOffset);
+  if (valResult.ok === false) throw new McpError(ErrorCode.InvalidParams, valResult.reason);
+
+  const connection = await db.getConnection();
+  try {
+    await connection.query("BEGIN READ ONLY");
+    await connection.query(`SET LOCAL statement_timeout = ${limits.timeoutMs}`);
+
+    let totalRows = 0;
+    let hasFullScan = false;
+    let preflightStatus = "ok";
+    const warnings: string[] = [];
+    try {
+      const [planRows] = await connection.query(`EXPLAIN (FORMAT JSON) ${valResult.normalisedSql}`);
+      const summary = readPostgresExplain(planRows);
+      totalRows = summary.estimatedRows;
+      hasFullScan = summary.hasFullScan;
+      if (totalRows > limits.maxExplainRows) {
+        if (limits.explainMode === "reject") {
+          throw new McpError(
+            ErrorCode.InvalidParams,
+            `Query is estimated to examine ${totalRows} rows, which exceeds the limit of ${limits.maxExplainRows}`
+          );
+        }
+        preflightStatus = "warning";
+        warnings.push(`estimated rows examined (${totalRows}) exceeds cap (${limits.maxExplainRows})`);
+      }
+      if (hasFullScan) {
+        if (limits.explainMode === "reject") {
+          throw new McpError(
+            ErrorCode.InvalidParams,
+            "Query requires a full table scan, which is not allowed under the current security policy"
+          );
+        }
+        preflightStatus = "warning";
+        warnings.push("full table scan detected");
+      }
+    } catch (explainErr: unknown) {
+      if (explainErr instanceof McpError) throw explainErr;
+      if (limits.explainMode === "reject") {
+        console.error("EXPLAIN preflight failed:", explainErr instanceof Error ? explainErr.message : String(explainErr));
+        throw new McpError(ErrorCode.InvalidParams, "Preflight EXPLAIN failed");
+      }
+      preflightStatus = "warning";
+      warnings.push("preflight explain failed");
+    }
+
+    const [rows, fields] = await connection.query(valResult.normalisedSql);
+    const envelopeStr = renderSelectEnvelope(rows as any[], fields as any[] | undefined, limits.maxRows, limits.maxBytes, {
+      estimatedRowsExamined: totalRows,
+      hasFullTableScan: hasFullScan,
+      preflight: preflightStatus,
+      warnings,
+    });
+    await connection.query("COMMIT");
+    return { content: [{ type: "text" as const, text: envelopeStr }] };
+  } catch (txnErr) {
+    try {
+      await connection.query("ROLLBACK");
+    } catch (_) {}
+    throw txnErr;
+  } finally {
+    connection.release();
+  }
 }
 
 async function handleRunSelectQuery(db: ReturnType<typeof getPool>, args: Record<string, unknown> | undefined) {
@@ -109,6 +287,18 @@ async function handleRunSelectQuery(db: ReturnType<typeof getPool>, args: Record
     explainMode,
     maxOffset,
   } = getQueryConfig();
+
+  if (db.dialect === "postgres") {
+    return runPostgresSelect(db, sql, {
+      maxRows,
+      timeoutMs,
+      maxBytes,
+      maxLength,
+      maxExplainRows,
+      explainMode,
+      maxOffset,
+    });
+  }
 
   const valResult = validateSelectQuery(sql, maxLength, maxRows, maxOffset);
   if (valResult.ok === false) {
@@ -178,72 +368,12 @@ async function handleRunSelectQuery(db: ReturnType<typeof getPool>, args: Record
       timeout: timeoutMs,
     });
 
-    // Build columns list
-    const columns = fields
-      ? (fields as any[]).map((f) => f.name)
-      : ((rows as any[]).length > 0 ? Object.keys((rows as any[])[0]) : []);
-
-    let finalRows = [...(rows as any[])];
-    let truncated = false;
-    let truncatedReason: "row_limit" | "byte_limit" | undefined;
-
-    if (finalRows.length >= maxRows) {
-      truncated = true;
-      truncatedReason = "row_limit";
-    }
-
-    const buildEnvelope = (rList: any[], isTrunc: boolean, trReason: typeof truncatedReason) =>
-      JSON.stringify({
-        rows: rList,
-        meta: {
-          rowCount: rList.length,
-          truncated: isTrunc,
-          ...(trReason ? { truncatedReason: trReason } : {}),
-          columns,
-          explain: {
-            estimatedRowsExamined: totalRows,
-            hasFullTableScan: hasFullScan,
-            preflight: preflightStatus,
-            ...(warnings.length > 0 ? { warnings } : {}),
-          },
-        },
-      });
-    const envelopeBytes = (value: string) => Buffer.byteLength(value, "utf8");
-
-    let envelopeStr = buildEnvelope(finalRows, truncated, truncatedReason);
-
-    if (envelopeBytes(envelopeStr) > maxBytes) {
-      truncated = true;
-      truncatedReason = "byte_limit";
-
-      let low = 0;
-      let high = finalRows.length;
-      let bestRows: any[] = [];
-
-      while (low <= high) {
-        const mid = Math.floor((low + high) / 2);
-        const currentSlice = finalRows.slice(0, mid);
-        const currentStr = buildEnvelope(currentSlice, true, "byte_limit");
-
-        if (envelopeBytes(currentStr) <= maxBytes) {
-          bestRows = currentSlice;
-          low = mid + 1;
-        } else {
-          high = mid - 1;
-        }
-      }
-
-      finalRows = bestRows;
-      envelopeStr = buildEnvelope(finalRows, true, "byte_limit");
-
-      const finalEnvelopeBytes = envelopeBytes(envelopeStr);
-      if (finalEnvelopeBytes > maxBytes) {
-        throw new McpError(
-          ErrorCode.InternalError,
-          `Response metadata size (${finalEnvelopeBytes} bytes) exceeds maximum allowed size of ${maxBytes} bytes`
-        );
-      }
-    }
+    const envelopeStr = renderSelectEnvelope(rows as any[], fields as any[] | undefined, maxRows, maxBytes, {
+      estimatedRowsExamined: totalRows,
+      hasFullTableScan: hasFullScan,
+      preflight: preflightStatus,
+      warnings,
+    });
 
     // Commit transaction
     await connection.query("COMMIT");

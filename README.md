@@ -165,6 +165,14 @@ MYSQL_PASSWORD=strong_password
 # MYSQL_DB2_HOST=db2.internal
 # MYSQL_DB2_USER=mcp_user
 # MYSQL_DB2_PASSWORD=strong_password
+
+# A Postgres profile. Port defaults to 5432 and the database name to postgres.
+# MYSQL_CONNECTIONS=pg1
+# MYSQL_PG1_DIALECT=postgres
+# MYSQL_PG1_HOST=localhost
+# MYSQL_PG1_DATABASE=app
+# MYSQL_PG1_USER=mcp_user
+# MYSQL_PG1_PASSWORD=strong_password
 ```
 
 > **Security note:** Prefer the global `.env` file or environment variables over hardcoding passwords in your opencode config.
@@ -173,7 +181,9 @@ MYSQL_PASSWORD=strong_password
 
 | Variable | Default | Description |
 |---|---|---|
-| `MYSQL_CONNECTIONS` | — | Comma-separated extra profile names (`db1,db2`). The name `default` is reserved for the unprefixed variables. A name `db1` reads `MYSQL_DB1_HOST`, `MYSQL_DB1_PORT`, `MYSQL_DB1_USER`, `MYSQL_DB1_PASSWORD`, `MYSQL_DB1_SSL`, `MYSQL_DB1_SSL_CA`, `MYSQL_DB1_SSL_REJECT_UNAUTHORIZED`, `MYSQL_DB1_CONNECTION_LIMIT`, and `MYSQL_DB1_IDLE_TIMEOUT_MS`, with the same defaults as the unprefixed variables |
+| `MYSQL_DIALECT` | `mysql` | `mysql` or `postgres` (`postgresql` is accepted as an alias). A named profile uses `MYSQL_<NAME>_DIALECT` |
+| `MYSQL_DATABASE` | `postgres` on Postgres profiles | Database name for a Postgres profile. A named profile uses `MYSQL_<NAME>_DATABASE`. MySQL profiles ignore it |
+| `MYSQL_CONNECTIONS` | — | Comma-separated extra profile names (`db1,db2`). The name `default` is reserved for the unprefixed variables. A name `db1` reads `MYSQL_DB1_HOST`, `MYSQL_DB1_PORT`, `MYSQL_DB1_USER`, `MYSQL_DB1_PASSWORD`, `MYSQL_DB1_DATABASE`, `MYSQL_DB1_DIALECT`, `MYSQL_DB1_SSL`, `MYSQL_DB1_SSL_CA`, `MYSQL_DB1_SSL_REJECT_UNAUTHORIZED`, `MYSQL_DB1_CONNECTION_LIMIT`, and `MYSQL_DB1_IDLE_TIMEOUT_MS`, with the same defaults as the unprefixed variables |
 | `MYSQL_HOST` | `localhost` | MySQL host for the `default` profile |
 | `MYSQL_PORT` | `3306` | MySQL port |
 | `MYSQL_USER` | — | MySQL user |
@@ -246,6 +256,8 @@ Or point directly at the built file:
 ## Tools
 
 Every tool takes an optional `connection` argument. Omit it to use the `default` profile (the unprefixed `MYSQL_*` variables). Pass `"db1"` to use the profile declared in `MYSQL_CONNECTIONS`.
+
+On a Postgres profile (`MYSQL_DIALECT=postgres`), `show_databases` lists schemas, `show_tables` treats `database` as a schema name, and `show_create_table` requires `schema.table`. `run_select_query` requires `schema.table` there too. MySQL profiles still use `database.table`. Query limits stay on the `MYSQL_QUERY_*` variables for both.
 
 - **show_databases** — List all databases on the MySQL server
 - **show_tables** — List all tables in a specific database (requires `database`)

@@ -81,8 +81,7 @@ export function getQueryConfig(env: Record<string, string | undefined> = process
   };
 }
 
-/** MySQL is the only dialect this change opens. Later changes widen the union. */
-export type ConnectionDialect = "mysql";
+export type ConnectionDialect = "mysql" | "postgres";
 
 export interface ConnectionProfile {
   name: string;
@@ -91,6 +90,8 @@ export interface ConnectionProfile {
   prefix: string;
   host: string;
   port: number;
+  /** Postgres database name. Unused by MySQL pools. */
+  database: string | undefined;
   user: string | undefined;
   password: string | undefined;
   connectionLimit: number;
@@ -119,13 +120,23 @@ export function mysqlVar(prefix: string, suffix: string): string {
   return prefix ? `MYSQL_${prefix}_${suffix}` : `MYSQL_${suffix}`;
 }
 
+/** Unset or `mysql` stays MySQL. `postgres` and `postgresql` select Postgres. */
+export function parseDialect(raw: string | undefined): ConnectionDialect {
+  if (raw === undefined || raw === "" || raw === "mysql") return "mysql";
+  if (raw === "postgres" || raw === "postgresql") return "postgres";
+  throw new ConnectionConfigError(`Invalid dialect "${raw}". Expected mysql or postgres`);
+}
+
 function profileFrom(env: Env, name: string, prefix: string): ConnectionProfile {
+  const dialect = parseDialect(env[mysqlVar(prefix, "DIALECT")]);
+  const database = env[mysqlVar(prefix, "DATABASE")];
   return {
     name,
-    dialect: "mysql",
+    dialect,
     prefix,
     host: env[mysqlVar(prefix, "HOST")] || "localhost",
-    port: Number(env[mysqlVar(prefix, "PORT")]) || 3306,
+    port: Number(env[mysqlVar(prefix, "PORT")]) || (dialect === "postgres" ? 5432 : 3306),
+    database: dialect === "postgres" ? database || "postgres" : database,
     user: env[mysqlVar(prefix, "USER")],
     password: env[mysqlVar(prefix, "PASSWORD")],
     connectionLimit: parseConnectionLimit(env[mysqlVar(prefix, "CONNECTION_LIMIT")]),
