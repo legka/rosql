@@ -2,11 +2,7 @@
 
 ## Purpose
 
-Define how the mysql-mcp-server is built, packaged, and distributed so that
-the resulting artifact can be installed and run as a single, self-contained
-file with no surrounding project state required.
-
-TBD — expand as additional distribution requirements are added.
+Define how the server and the CLI are built and distributed. Each shipped file is self-contained: copy it to a machine that has Node.js and it runs, with no `node_modules` beside it.
 
 ## Requirements
 
@@ -43,3 +39,26 @@ server.
   `node_modules`
 - **THEN** invoking `mysql-mcp-server` starts the server (no missing-module
   failure from the copy lacking dependencies)
+
+### Requirement: Both shipped files are self-contained
+The build SHALL produce `dist/cli.cjs` as well as `dist/server.cjs`. Each file SHALL be a self-contained Node executable: runtime dependencies bundled in, a `#!/usr/bin/env node` shebang, and the executable bit set. Each file SHALL run from a directory that has no `node_modules` on its module resolution path. Node built-in modules are the only allowed external requires. The server's first stdout line SHALL be a JSON-RPC message.
+
+#### Scenario: CLI help from a copy
+- **WHEN** `dist/cli.cjs` is copied alone into an empty directory and invoked as `mysql-mcp-cli help`
+- **THEN** it prints usage on stdout and exits 0, with no `MODULE_NOT_FOUND` error
+
+#### Scenario: Server initialize from a copy
+- **WHEN** `dist/server.cjs` is copied alone into an empty directory and sent an MCP `initialize` request
+- **THEN** the first stdout line is JSON and the response names `mysql-mcp-server`, with no `MODULE_NOT_FOUND` error
+
+#### Scenario: Copied CLI reaches MySQL
+- **WHEN** the copied CLI runs `show-databases` against a closed MySQL port
+- **THEN** the failure is a connection error from the MySQL driver, not a missing module
+
+#### Scenario: Copied CLI reaches Postgres
+- **WHEN** the copied CLI runs `show-databases` with `MYSQL_DIALECT=postgres` against a closed Postgres port
+- **THEN** the failure is a connection error from the Postgres driver, not a missing module
+
+#### Scenario: Both files are directly executable
+- **WHEN** the freshly built `dist/server.cjs` and `dist/cli.cjs` are inspected
+- **THEN** each begins with `#!/usr/bin/env node` and has the executable bit set
