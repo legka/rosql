@@ -1,0 +1,39 @@
+---
+name: rosql
+description: >
+  Inspect MySQL and Postgres through rosql, the read-only SQL tools.
+  Use when the user asks to list databases or schemas, show tables, show
+  CREATE TABLE, or run a SELECT, or when rosql-mcp tools or the rosql CLI
+  are available. Use when the user runs /rosql.
+---
+
+# rosql
+
+rosql is read-only SQL for MySQL and Postgres. One set of operations, two ways to call them.
+
+Use the MCP tools when they are available. Otherwise use the `rosql` command. Do not start `rosql-mcp` yourself; an MCP client owns that process.
+
+## Call
+
+| Operation | MCP tool | CLI |
+|---|---|---|
+| List databases (MySQL) or schemas (Postgres) | `show_databases` | `rosql show-databases` |
+| List tables | `show_tables` | `rosql show-tables <database>` |
+| Show CREATE TABLE | `show_create_table` | `rosql show-create-table <table>` |
+| Run one SELECT | `run_select_query` | `rosql query '<sql>'` |
+
+Pass `connection` / `--connection <id>` to pick a profile. Omit it to use the default profile from `~/.rosql/config.ini`.
+
+On Postgres, the `database` argument is a schema name. `show_create_table` requires `schema.table`.
+
+## SELECT
+
+Qualify every table. MySQL uses `database.table`. Postgres uses `schema.table`. One statement. Only `SELECT`.
+
+The result is JSON: `{ rows, meta }`. `meta.truncated` means the rows are incomplete. `meta.columns` names the columns when `rows` is empty. `meta.explain` is the preflight plan, not a request to run `EXPLAIN` yourself.
+
+## Config
+
+Profiles live in `~/.rosql/config.ini`. `[common]` holds defaults. Every other section is a profile: the section name is the connection id, and `title` and `description` are display text. `rosql help` lists every parameter.
+
+A password is one of `password`, `password_env`, `password_base64`, or `password_encrypted`. Do not invent a password or print one. To produce an encrypted value, the operator runs `rosql encrypt-password` with the password on stdin and the key in `ROSQL_KEY`.
