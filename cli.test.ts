@@ -3,7 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 
-describe("mysql-mcp-cli", () => {
+describe("rosql", () => {
   let createPool: ReturnType<typeof vi.fn>;
   let executeCli: (typeof import("./src/cli.js"))["executeCli"];
   let loadProjectEnv: (typeof import("./src/env.js"))["loadProjectEnv"];

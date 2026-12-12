@@ -12,7 +12,7 @@ export { handleCallTool };
 
 const mcpServer = new Server(
   {
-    name: "mysql-mcp-server",
+    name: "rosql-mcp",
     version: "2.0.1",
   },
   {
@@ -39,7 +39,7 @@ async function main() {
 
   const transport = new StdioServerTransport();
   await mcpServer.connect(transport);
-  console.error("MySQL MCP Server running on stdio");
+  console.error("rosql-mcp running on stdio");
 }
 
 if (process.env.NODE_ENV !== "test") {

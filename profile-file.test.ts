@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { ConnectionConfigError } from "./src/config.js";
+import { chooseConfigFile } from "./src/env.js";
 import { formatConfigHelp, profilesFromIni } from "./src/profile-file.js";
 
 const file = `
@@ -79,6 +80,23 @@ describe("profilesFromIni", () => {
   });
 });
 
+describe("chooseConfigFile", () => {
+  const primary = "/home/u/.rosql/config.ini";
+  const deprecated = ["/home/u/.mysql-mcp-server/config.ini", "/home/u/.mysql-schema-mcp-server/config.ini"];
+
+  it("prefers the rosql directory", () => {
+    const chosen = chooseConfigFile(primary, deprecated, (file) => file === primary || file === deprecated[0]);
+    expect(chosen).toEqual({ file: primary });
+  });
+
+  it("warns and uses the previous directory when rosql has no file", () => {
+    const chosen = chooseConfigFile(primary, deprecated, (file) => file === deprecated[0]);
+    expect(chosen?.file).toBe(deprecated[0]);
+    expect(chosen?.warning).toContain("~/.rosql".slice(2));
+    expect(chosen?.warning).toContain(primary);
+  });
+});
+
 describe("formatConfigHelp", () => {
   it("shows the file structure and every parameter group", () => {
     const help = formatConfigHelp();
@@ -90,5 +108,6 @@ describe("formatConfigHelp", () => {
     expect(help).toContain("timeout_ms");
     expect(help).toContain("explain_mode");
     expect(help).toContain("password_env");
+    expect(help).toContain("~/.rosql/config.ini");
   });
 });

@@ -1,6 +1,6 @@
-# MySQL MCP Server
+# rosql
 
-A Model Context Protocol server that provides MySQL database schema inspection tools via stdio transport.
+A read-only SQL MCP server (`rosql-mcp`) and CLI (`rosql`) for MySQL and Postgres.
 
 Requires Node.js 18+ (that is the only runtime requirement).
 
@@ -11,24 +11,24 @@ on your `PATH`, and nothing else.** Every runtime dependency
 (`@modelcontextprotocol/sdk`, `mysql2`, `pg`, `node-sql-parser`, `dotenv`)
 is bundled into each file, each carries a `#!/usr/bin/env node` shebang, and
 each is marked executable. They run under a bare `node` with **no `node_modules`
-present**. `mysql-mcp-server` is the stdio MCP server. `mysql-mcp-cli` is the
+present**. `rosql-mcp` is the stdio MCP server. `rosql` is the
 terminal command.
 
 ```bash
-mysql-mcp-server   # starts the stdio MCP server
-mysql-mcp-cli help
+rosql-mcp   # starts the stdio MCP server
+rosql help
 ```
 
 ### The one command
 
 ```bash
-git clone https://github.com/legka/mysql-mcp-server.git ~/mysql-mcp-server
-cd ~/mysql-mcp-server
+git clone https://github.com/legka/mysql-mcp-server.git ~/rosql
+cd ~/rosql
 scripts/install.sh          # or: npm run install:bin
 ```
 
 That script does the whole job: installs the build dependencies, bundles the
-sources, installs `~/.local/bin/mysql-mcp-server` and `~/.local/bin/mysql-mcp-cli`,
+sources, installs `~/.local/bin/rosql-mcp` and `~/.local/bin/rosql`,
 then **deletes `node_modules`** — because neither file needs it at runtime.
 
 Options:
@@ -40,7 +40,7 @@ scripts/install.sh --no-build          # just install already-built dist/server.
 ```
 
 Re-run the script to upgrade. To uninstall, delete both files
-(`rm ~/.local/bin/mysql-mcp-server ~/.local/bin/mysql-mcp-cli`).
+(`rm ~/.local/bin/rosql-mcp ~/.local/bin/rosql`).
 
 ### Building it by hand
 
@@ -52,8 +52,8 @@ npm install          # build-time only
 npm run build        # bundles everything into dist/server.cjs
 rm -rf node_modules  # optional: the bundle does not need it
 
-cp dist/server.cjs ~/.local/bin/mysql-mcp-server   # installed name
-mysql-mcp-server                                   # starts the stdio MCP server
+cp dist/server.cjs ~/.local/bin/rosql-mcp   # installed name
+rosql-mcp                                   # starts the stdio MCP server
 ```
 
 Make sure the target directory is on your `PATH` (`~/.local/bin` is the XDG
@@ -81,7 +81,7 @@ it into an ai-sandbox golden is a single `copy`:
 
 ```bash
 sandbox golden entry add copy \
-  <repo>/dist/server.cjs .local/bin/mysql-mcp-server
+  <repo>/dist/server.cjs .local/bin/rosql-mcp
 ```
 
 `node` is in the sandbox image and `~/.local/bin` is on `PATH`, so the copied
@@ -93,7 +93,7 @@ file is directly runnable. Register it as a stdio MCP server in
   "mcpServers": {
     "mysql": {
       "type": "local",
-      "command": "mysql-mcp-server"
+      "command": "rosql-mcp"
     }
   }
 }
@@ -106,7 +106,7 @@ directory and a symlink instead of leaving you one standalone file. Prefer the
 self-contained executable unless you specifically want npm to manage the
 install.
 
-System-wide (requires sudo), puts `mysql-mcp-server` on the system `PATH` for
+System-wide (requires sudo), puts `rosql-mcp` on the system `PATH` for
 all users:
 
 ```bash
@@ -116,8 +116,8 @@ npm install -g .
 ```
 
 User-local (no sudo) — installs the package under
-`~/.local/lib/node_modules/mysql-mcp-server/` and drops a symlink at
-`~/.local/bin/mysql-mcp-server`:
+`~/.local/lib/node_modules/rosql/` and drops a symlink at
+`~/.local/bin/rosql-mcp`:
 
 ```bash
 npm install
@@ -128,11 +128,11 @@ npm install -g --prefix=$HOME/.local .
 To upgrade, re-run the build + install commands in place (`git pull && npm
 install && npm run build && npm install -g --prefix=$HOME/.local .`) — npm
 overwrites the symlink and package directory. To uninstall:
-`npm rm -g --prefix=$HOME/.local mysql-mcp-server`.
+`npm rm -g --prefix=$HOME/.local rosql`.
 
 ## Configuration
 
-Profiles live in `~/.mysql-mcp-server/config.ini`. `[common]` holds defaults. Every other section is a profile: its name is the connection id, and `title` and `description` are display text. A profile replaces only the keys it sets. `mysql-mcp-cli help` prints the layout and every parameter.
+Profiles live in `~/.rosql/config.ini`. `[common]` holds defaults. Every other section is a profile: its name is the connection id, and `title` and `description` are display text. A profile replaces only the keys it sets. `rosql help` prints the layout and every parameter.
 
 ```ini
 [common]
@@ -165,7 +165,7 @@ Settings are loaded with the following priority (highest first):
 
 1. Environment variables already set in the process
 2. `./.env` — project-local overrides
-3. `~/.mysql-mcp-server/.env` — global defaults
+3. `~/.rosql/.env` — global defaults
 
 You can also point to a custom env file via `MYSQL_ENV`:
 
@@ -176,7 +176,7 @@ export MYSQL_ENV=/path/to/custom.env
 ### Example `.env` file
 
 ```ini
-# ~/.mysql-mcp-server/.env
+# ~/.rosql/.env
 MYSQL_HOST=localhost
 MYSQL_USER=mcp_user
 MYSQL_PASSWORD=strong_password
@@ -255,7 +255,7 @@ Add to your opencode config:
   "mcpServers": {
     "mysql": {
       "type": "local",
-      "command": ["mysql-mcp-server"],
+      "command": ["rosql-mcp"],
       "environment": {
         "MYSQL_HOST": "localhost",
         "MYSQL_USER": "mcp_user"
@@ -272,7 +272,7 @@ Or point directly at the built file:
   "mcpServers": {
     "mysql": {
       "type": "local",
-      "command": ["node", "/path/to/mysql-mcp-server/dist/server.cjs"],
+      "command": ["node", "/path/to/rosql-mcp/dist/server.cjs"],
       "environment": {
         "MYSQL_HOST": "localhost",
         "MYSQL_USER": "mcp_user"
@@ -295,14 +295,14 @@ On a Postgres profile (`MYSQL_DIALECT=postgres`), `show_databases` lists schemas
 
 ## CLI
 
-`mysql-mcp-cli` runs the same tools as the MCP server and then exits. `--connection` selects a profile. Leave it off to use `default`.
+`rosql` runs the same tools as the MCP server and then exits. `--connection` selects a profile. Leave it off to use `default`.
 
 ```bash
-mysql-mcp-cli show-databases
-mysql-mcp-cli show-databases --connection pg1
-mysql-mcp-cli show-tables app
-mysql-mcp-cli show-create-table app.users
-mysql-mcp-cli query 'SELECT id FROM app.users LIMIT 10'
+rosql show-databases
+rosql show-databases --connection pg1
+rosql show-tables app
+rosql show-create-table app.users
+rosql query 'SELECT id FROM app.users LIMIT 10'
 ```
 
 On a Postgres profile, `show-tables` takes a schema name and `query` requires `schema.table`. Exit 0 prints the tool result on stdout. Exit 1 is a tool or parameter error on stderr. Exit 2 is a bad command line.
@@ -317,19 +317,13 @@ npm test                 # unit tests; does not start databases
 npm run test:integration # MySQL 8.4 and Postgres 16 in Docker, then the tools and the CLI
 ```
 
-## Upgrading from mysql-schema-mcp-server
+## Upgrading to rosql
 
-Version `2.0.0` introduces breaking changes to the binary name and default configuration directory:
+The MCP command is `rosql-mcp`. The terminal command is `rosql`. The config directory is `~/.rosql`.
 
-1. **Global Configuration File**: The default configuration directory has moved from `~/.mysql-schema-mcp-server/` to `~/.mysql-mcp-server/`.
-   - *Fallback*: The server will automatically fall back to loading `~/.mysql-schema-mcp-server/.env` if `~/.mysql-mcp-server/.env` does not exist, emitting a warning to stderr.
-   - *Migration*: It is recommended to move your configuration directory:
-     ```bash
-     mv ~/.mysql-schema-mcp-server ~/.mysql-mcp-server
-     ```
+```bash
+mv ~/.mysql-mcp-server ~/.rosql
+```
 
-2. **MCP Client Configuration**:
-   - Update your client's MCP configuration settings. The CLI binary is now `mysql-mcp-server` (instead of `mysql-schema-mcp-server`).
-   - If referencing `dist/server.cjs` directly, make sure to build the project (`npm run build`) and update the path to the new cloned directory.
-   - You can also rename your MCP server key (e.g. from `"mysql-schema"` to `"mysql"` or `"mysql-mcp"`).
+`~/.mysql-mcp-server` and `~/.mysql-schema-mcp-server` are still read when `~/.rosql` does not have the file, and the program warns on stderr. Point MCP clients at `rosql-mcp` instead of `mysql-mcp-server`.
 

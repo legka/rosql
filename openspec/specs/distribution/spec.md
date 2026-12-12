@@ -34,22 +34,22 @@ no npm install) to a location on `PATH` and registering it as a stdio MCP
 server.
 
 #### Scenario: Single-file copy yields a working command
-- **WHEN** `dist/server.cjs` is copied to `~/.local/bin/mysql-mcp-server`
+- **WHEN** `dist/server.cjs` is copied to `~/.local/bin/rosql-mcp`
   (on `PATH`) in an environment that has `node` but no project
   `node_modules`
-- **THEN** invoking `mysql-mcp-server` starts the server (no missing-module
+- **THEN** invoking `rosql-mcp` starts the server (no missing-module
   failure from the copy lacking dependencies)
 
 ### Requirement: Both shipped files are self-contained
 The build SHALL produce `dist/cli.cjs` as well as `dist/server.cjs`. Each file SHALL be a self-contained Node executable: runtime dependencies bundled in, a `#!/usr/bin/env node` shebang, and the executable bit set. Each file SHALL run from a directory that has no `node_modules` on its module resolution path. Node built-in modules are the only allowed external requires. The server's first stdout line SHALL be a JSON-RPC message.
 
 #### Scenario: CLI help from a copy
-- **WHEN** `dist/cli.cjs` is copied alone into an empty directory and invoked as `mysql-mcp-cli help`
+- **WHEN** `dist/cli.cjs` is copied alone into an empty directory and invoked as `rosql help`
 - **THEN** it prints usage on stdout and exits 0, with no `MODULE_NOT_FOUND` error
 
 #### Scenario: Server initialize from a copy
 - **WHEN** `dist/server.cjs` is copied alone into an empty directory and sent an MCP `initialize` request
-- **THEN** the first stdout line is JSON and the response names `mysql-mcp-server`, with no `MODULE_NOT_FOUND` error
+- **THEN** the first stdout line is JSON and the response names `rosql-mcp`, with no `MODULE_NOT_FOUND` error
 
 #### Scenario: Copied CLI reaches MySQL
 - **WHEN** the copied CLI runs `show-databases` against a closed MySQL port

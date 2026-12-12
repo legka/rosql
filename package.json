@@ -1,11 +1,11 @@
 {
-  "name": "mysql-mcp-server",
+  "name": "rosql",
   "private": true,
   "version": "2.0.1",
   "type": "module",
   "bin": {
-    "mysql-mcp-server": "./dist/server.cjs",
-    "mysql-mcp-cli": "./dist/cli.cjs"
+    "rosql-mcp": "./dist/server.cjs",
+    "rosql": "./dist/cli.cjs"
   },
   "files": [
     "dist"

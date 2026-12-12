@@ -4,7 +4,7 @@ import { formatConfigHelp } from "./profile-file.js";
 import { shutdown } from "./pool.js";
 import { handleCallTool } from "./tools.js";
 
-export const CLI_USAGE = `Usage: mysql-mcp-cli <command> [arguments] [--connection <name>]
+export const CLI_USAGE = `Usage: rosql <command> [arguments] [--connection <name>]
 
 Commands:
   show-databases

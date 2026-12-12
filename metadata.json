@@ -1,6 +1,6 @@
 {
-  "name": "MySQL MCP Server",
-  "description": "An MCP server for inspecting MySQL databases via stdio transport.",
+  "name": "rosql",
+  "description": "A read-only SQL MCP server and CLI for MySQL and Postgres.",
   "requestFramePermissions": [],
   "majorCapabilities": []
 }

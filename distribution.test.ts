@@ -6,8 +6,8 @@ import { describe, it, expect, beforeAll } from "vitest";
 
 const root = path.resolve(import.meta.dirname);
 const copyDir = fs.mkdtempSync(path.join(os.tmpdir(), "mcp-bundles-"));
-const serverBin = path.join(copyDir, "mysql-mcp-server");
-const cliBin = path.join(copyDir, "mysql-mcp-cli");
+const serverBin = path.join(copyDir, "rosql-mcp");
+const cliBin = path.join(copyDir, "rosql");
 
 function cleanEnv(extra: Record<string, string> = {}): NodeJS.ProcessEnv {
   return {
@@ -110,7 +110,7 @@ describe("self-contained bundles", () => {
     });
     assertNoMissingModule(stdout + stderr);
     expect(() => JSON.parse(line)).not.toThrow();
-    expect(JSON.parse(line).result.serverInfo.name).toBe("mysql-mcp-server");
+    expect(JSON.parse(line).result.serverInfo.name).toBe("rosql-mcp");
   });
 
   it("copied CLI reaches mysql2 when the port is closed", async () => {

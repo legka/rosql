@@ -37,8 +37,8 @@ done
 
 SERVER_BUNDLE="$REPO_ROOT/dist/server.cjs"
 CLI_BUNDLE="$REPO_ROOT/dist/cli.cjs"
-SERVER_TARGET="$BIN_DIR/mysql-mcp-server"
-CLI_TARGET="$BIN_DIR/mysql-mcp-cli"
+SERVER_TARGET="$BIN_DIR/rosql-mcp"
+CLI_TARGET="$BIN_DIR/rosql"
 
 command -v node >/dev/null 2>&1 || { echo "install.sh: 'node' not found on PATH (Node 18+ required)" >&2; exit 1; }
 

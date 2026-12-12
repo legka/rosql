@@ -1,6 +1,7 @@
 import fs from "fs";
 import os from "os";
 import path from "path";
+import { chooseConfigFile, configHome } from "./env.js";
 import {
   ConnectionConfigError,
   getQueryConfig,
@@ -231,8 +232,14 @@ function configFilePath(env: Record<string, string | undefined>): string | undef
     return env.MYSQL_CONFIG;
   }
   if (env.NODE_ENV === "test") return undefined;
-  const candidate = path.join(os.homedir(), ".mysql-mcp-server", "config.ini");
-  return fs.existsSync(candidate) ? candidate : undefined;
+  const primary = path.join(configHome(), "config.ini");
+  const deprecated = [
+    path.join(os.homedir(), ".mysql-mcp-server", "config.ini"),
+    path.join(os.homedir(), ".mysql-schema-mcp-server", "config.ini"),
+  ];
+  const chosen = chooseConfigFile(primary, deprecated, (file) => fs.existsSync(file));
+  if (chosen?.warning) console.error(chosen.warning);
+  return chosen?.file;
 }
 
 /** The profile file when one is selected, otherwise the MYSQL_* profiles. */
@@ -246,7 +253,7 @@ export function loadRuntimeConfig(env: Record<string, string | undefined> = proc
 
 export function formatConfigHelp(): string {
   const lines = [
-    "Config file: ~/.mysql-mcp-server/config.ini",
+    "Config file: ~/.rosql/config.ini",
     "Set MYSQL_CONFIG to use a different path.",
     "When this file is absent, MYSQL_* environment variables are used.",
     "",

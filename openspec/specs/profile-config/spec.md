@@ -7,11 +7,15 @@ Lets operators describe every database profile in one file, with shared defaults
 ## Requirements
 
 ### Requirement: Profile file location
-When `MYSQL_CONFIG` is set, the server SHALL read that file. Otherwise, when `~/.mysql-mcp-server/config.ini` exists, the server SHALL read it. The file SHALL use `[section]` headers and `key = value` lines.
+When `MYSQL_CONFIG` is set, the server SHALL read that file. Otherwise it SHALL read `~/.rosql/config.ini` when that file exists. When it does not, the server SHALL read `~/.mysql-mcp-server/config.ini` and then `~/.mysql-schema-mcp-server/config.ini`, and SHALL warn that the directory should move to `~/.rosql`. The file SHALL use `[section]` headers and `key = value` lines.
 
 #### Scenario: Explicit path
 - **WHEN** `MYSQL_CONFIG` points at a profile file
 - **THEN** profiles are loaded from that file
+
+#### Scenario: Deprecated directory
+- **WHEN** `~/.rosql/config.ini` is absent and `~/.mysql-mcp-server/config.ini` exists
+- **THEN** profiles are loaded from the old file and stderr warns to move the directory to `~/.rosql`
 
 ### Requirement: Common defaults and profiles
 `[common]` SHALL be the only reserved section and SHALL supply defaults. Every other section SHALL be a profile whose id is the section name. A profile SHALL replace only the keys it sets. `title` and `description` SHALL be profile fields. `default_profile` SHALL name the profile used when a call omits `connection`.
@@ -34,15 +38,15 @@ When `MYSQL_CONFIG` is set, the server SHALL read that file. Otherwise, when `~/
 - **THEN** the call uses the `local` profile
 
 ### Requirement: Fallback to environment variables
-When `MYSQL_CONFIG` is unset and `~/.mysql-mcp-server/config.ini` does not exist, profiles SHALL still be loaded from the `MYSQL_*` variables.
+When `MYSQL_CONFIG` is unset and none of `~/.rosql/config.ini`, `~/.mysql-mcp-server/config.ini`, or `~/.mysql-schema-mcp-server/config.ini` exist, profiles SHALL still be loaded from the `MYSQL_*` variables.
 
 #### Scenario: No config file
 - **WHEN** no profile file is present and `MYSQL_HOST` is set
 - **THEN** the default profile uses that host
 
 ### Requirement: Help lists the config
-`mysql-mcp-cli help` SHALL print a config section that shows the `[common]` and profile structure and every accepted parameter, including where the parameter may appear and its default.
+`rosql help` SHALL print a config section that shows the `[common]` and profile structure and every accepted parameter, including where the parameter may appear and its default.
 
 #### Scenario: Help shows the structure and a parameter
-- **WHEN** the user runs `mysql-mcp-cli help`
-- **THEN** stdout contains `[common]`, `title`, and `max_rows`
+- **WHEN** the user runs `rosql help`
+- **THEN** stdout contains `[common]`, `title`, `max_rows`, and `~/.rosql`
