@@ -110,6 +110,16 @@ describe("rosql", () => {
     }
   });
 
+  it("prints a password_encrypted token and does not open a pool", async () => {
+    const { randomBytes } = await import("node:crypto");
+    const key = randomBytes(32).toString("base64");
+    vi.stubEnv("ROSQL_KEY", key);
+    const result = await executeCli(["encrypt-password"], { stdin: "secret\n" });
+    expect(result.code).toBe(0);
+    expect(result.stdout.startsWith("v1:")).toBe(true);
+    expect(createPool).not.toHaveBeenCalled();
+  });
+
   it("does not write a dotenv status line to stdout", () => {
     const log = vi.spyOn(console, "log").mockImplementation(() => {});
     loadProjectEnv();

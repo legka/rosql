@@ -1,6 +1,8 @@
 import { describe, it, expect } from "vitest";
 import { ConnectionConfigError } from "./src/config.js";
+import { randomBytes } from "node:crypto";
 import { chooseConfigFile } from "./src/env.js";
+import { encryptPassword, PASSWORD_KEY_ENV } from "./src/password-crypto.js";
 import { formatConfigHelp, profilesFromIni } from "./src/profile-file.js";
 
 const file = `
@@ -71,10 +73,10 @@ describe("profilesFromIni", () => {
 
   it("rejects setting more than one password source", () => {
     expect(() => profilesFromIni("[local]\npassword = a\npassword_env = B\n")).toThrow(
-      "Set only one of password, password_env, and password_base64"
+      "Set only one of password, password_env, password_base64, and password_encrypted"
     );
     expect(() => profilesFromIni("[local]\npassword = a\npassword_base64 = YQ==\n")).toThrow(
-      "Set only one of password, password_env, and password_base64"
+      "Set only one of password, password_env, password_base64, and password_encrypted"
     );
   });
 
@@ -123,6 +125,37 @@ describe("formatConfigHelp", () => {
     expect(help).toContain("explain_mode");
     expect(help).toContain("password_env");
     expect(help).toContain("password_base64");
+    expect(help).toContain("password_encrypted");
     expect(help).toContain("~/.rosql/config.ini");
+  });
+});
+
+describe("password_encrypted", () => {
+  const key = randomBytes(32);
+  const keyB64 = key.toString("base64");
+
+  it("round-trips a password with ROSQL_KEY", () => {
+    const token = encryptPassword("secret", key);
+    const profile = profilesFromIni("[local]\npassword_encrypted = " + token + "\n", {
+      [PASSWORD_KEY_ENV]: keyB64,
+    }).profiles[0];
+    expect(profile.password).toBe("secret");
+  });
+
+  it("fails closed with the wrong key", () => {
+    const token = encryptPassword("secret", key);
+    const other = randomBytes(32).toString("base64");
+    expect(() => profilesFromIni("[local]\npassword_encrypted = " + token + "\n", {
+      [PASSWORD_KEY_ENV]: other,
+    })).toThrow("password_encrypted could not be decrypted");
+  });
+
+  it("lets a profile password replace an inherited encrypted password", () => {
+    const token = encryptPassword("secret", key);
+    const profile = profilesFromIni(
+      "[common]\npassword_encrypted = " + token + "\n\n[local]\npassword = plain\n",
+      { [PASSWORD_KEY_ENV]: keyB64 }
+    ).profiles[0];
+    expect(profile.password).toBe("plain");
   });
 });

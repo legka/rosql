@@ -2,6 +2,7 @@ import fs from "fs";
 import os from "os";
 import path from "path";
 import { chooseConfigFile, configHome } from "./env.js";
+import { decryptPassword, keyFromEnv, PASSWORD_KEY_ENV, PasswordCryptoError } from "./password-crypto.js";
 import {
   ConnectionConfigError,
   getQueryConfig,
@@ -39,9 +40,11 @@ export const CONFIG_FIELDS: ConfigField[] = [
   { key: "port", scope: "both", defaultText: "3306 for mysql, 5432 for postgres", description: "Database port" },
   { key: "database", scope: "both", defaultText: "postgres on Postgres profiles", description: "Database name. MySQL profiles ignore it" },
   { key: "user", scope: "both", defaultText: "none", description: "Login user" },
-  { key: "password", scope: "both", defaultText: "none", description: "Login password. Set only one of password, password_env, and password_base64" },
+  { key: "password", scope: "both", defaultText: "none", description: "Login password. Set only one password source" },
   { key: "password_env", scope: "both", defaultText: "none", description: "Name of an environment variable that holds the password" },
   { key: "password_base64", scope: "both", defaultText: "none", description: "Standard base64 of the UTF-8 password" },
+  { key: "password_encrypted", scope: "both", defaultText: "none", description: "v1: AES-256-GCM token from rosql encrypt-password" },
+  { key: "password_key_env", scope: "both", defaultText: "ROSQL_KEY", description: "Environment variable holding the base64 32-byte key for password_encrypted" },
   { key: "ssl", scope: "both", defaultText: "false", description: "true enables TLS" },
   { key: "ssl_ca", scope: "both", defaultText: "none", description: "CA certificate file. Required when ssl is true and verification is on" },
   { key: "ssl_reject_unauthorized", scope: "both", defaultText: "true", description: "false skips server certificate verification" },
@@ -171,16 +174,27 @@ function decodePasswordBase64(raw: string): string {
   }
 }
 
+const PASSWORD_SOURCES = ["password", "password_env", "password_base64", "password_encrypted"] as const;
+
 function passwordFrom(bag: Record<string, string | undefined>, env: Record<string, string | undefined>): string | undefined {
-  const sources = ["password", "password_env", "password_base64"].filter((key) => bag[key] !== undefined);
+  const sources = PASSWORD_SOURCES.filter((key) => bag[key] !== undefined);
   if (sources.length > 1) {
-    throw new ConnectionConfigError("Set only one of password, password_env, and password_base64");
+    throw new ConnectionConfigError("Set only one of password, password_env, password_base64, and password_encrypted");
   }
   if (bag.password_env !== undefined) {
     if (!bag.password_env) throw new ConnectionConfigError("password_env must name an environment variable");
     return env[bag.password_env];
   }
   if (bag.password_base64 !== undefined) return decodePasswordBase64(bag.password_base64);
+  if (bag.password_encrypted !== undefined) {
+    const envName = bag.password_key_env || PASSWORD_KEY_ENV;
+    try {
+      return decryptPassword(bag.password_encrypted, keyFromEnv(env, envName));
+    } catch (error) {
+      if (error instanceof PasswordCryptoError) throw new ConnectionConfigError(error.message);
+      throw error;
+    }
+  }
   return bag.password;
 }
 
@@ -228,6 +242,12 @@ export function profilesFromIni(text: string, env: Record<string, string | undef
 
   const built = profiles.map((section) => {
     const bag: Record<string, string | undefined> = { ...commonValues, ...section.values };
+    const profileSetsPassword = PASSWORD_SOURCES.some((key) => section.values[key] !== undefined);
+    if (profileSetsPassword) {
+      for (const key of PASSWORD_SOURCES) {
+        if (section.values[key] === undefined) delete bag[key];
+      }
+    }
     return profileFromBag(section.name, bag, env);
   });
 

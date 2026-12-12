@@ -147,6 +147,7 @@ host = localhost
 user = mcp_user
 password_env = MYSQL_PASSWORD
 # password_base64 = c2VjcmV0
+# password_encrypted = v1:...   # from: rosql encrypt-password <<<"secret"
 
 [pg1]
 title = App Postgres
