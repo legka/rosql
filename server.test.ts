@@ -871,3 +871,197 @@ describe("tool handler", () => {
     expect(mockRelease).toHaveBeenCalledTimes(1);
   });
 });
+
+describe("loadConnectionProfiles", () => {
+  let loadConnectionProfiles: (typeof import("./src/config.js"))["loadConnectionProfiles"];
+  let ConnectionConfigError: (typeof import("./src/config.js"))["ConnectionConfigError"];
+
+  beforeAll(async () => {
+    ({ loadConnectionProfiles, ConnectionConfigError } = await import("./src/config.js"));
+  });
+
+  it("loads the default profile and named profiles with dialect mysql", () => {
+    const profiles = loadConnectionProfiles({
+      MYSQL_HOST: "localhost",
+      MYSQL_USER: "root",
+      MYSQL_CONNECTIONS: "db1, db2",
+      MYSQL_DB1_HOST: "db1.internal",
+      MYSQL_DB1_PORT: "3307",
+      MYSQL_DB1_USER: "one",
+      MYSQL_DB2_HOST: "db2.internal",
+      MYSQL_DB2_USER: "two",
+    });
+    expect(profiles.map((profile) => profile.name)).toEqual(["default", "db1", "db2"]);
+    expect(profiles.every((profile) => profile.dialect === "mysql")).toBe(true);
+    expect(profiles[1]).toMatchObject({ host: "db1.internal", port: 3307, user: "one", prefix: "DB1" });
+    expect(profiles[2]).toMatchObject({ host: "db2.internal", user: "two", prefix: "DB2" });
+  });
+
+  it("treats an empty MYSQL_CONNECTIONS as no extra profiles", () => {
+    const profiles = loadConnectionProfiles({ MYSQL_CONNECTIONS: "  " });
+    expect(profiles.map((profile) => profile.name)).toEqual(["default"]);
+  });
+
+  it("rejects the reserved name default, duplicates, and bad tokens", () => {
+    expect(() => loadConnectionProfiles({ MYSQL_CONNECTIONS: "default" })).toThrow(ConnectionConfigError);
+    expect(() => loadConnectionProfiles({ MYSQL_CONNECTIONS: "default" })).toThrow(
+      'Invalid connection name "default" in MYSQL_CONNECTIONS'
+    );
+    expect(() => loadConnectionProfiles({ MYSQL_CONNECTIONS: "db1,DB1" })).toThrow(
+      'Duplicate connection name "DB1" in MYSQL_CONNECTIONS'
+    );
+    expect(() => loadConnectionProfiles({ MYSQL_CONNECTIONS: "db-1" })).toThrow(
+      'Invalid connection name "db-1" in MYSQL_CONNECTIONS'
+    );
+  });
+});
+
+describe("named connection pools", () => {
+  beforeEach(() => {
+    vi.resetModules();
+    vi.useFakeTimers();
+    vi.stubEnv("NODE_ENV", "test");
+    vi.stubEnv("MYSQL_HOST", "default-host");
+    vi.stubEnv("MYSQL_USER", "testuser");
+    vi.stubEnv("MYSQL_PASSWORD", "testpass");
+    vi.stubEnv("MYSQL_IDLE_TIMEOUT_MS", "30000");
+    vi.stubEnv("MYSQL_CONNECTIONS", "db1");
+    vi.stubEnv("MYSQL_DB1_HOST", "db1-host");
+    vi.stubEnv("MYSQL_DB1_USER", "db1user");
+    vi.stubEnv("MYSQL_DB1_IDLE_TIMEOUT_MS", "10000");
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.doUnmock("mysql2/promise");
+  });
+
+  function mockPools() {
+    const ends: ReturnType<typeof vi.fn>[] = [];
+    const createPool = vi.fn().mockImplementation(() => {
+      const end = vi.fn().mockResolvedValue(undefined);
+      ends.push(end);
+      return { end };
+    });
+    vi.doMock("mysql2/promise", () => ({ default: { createPool } }));
+    return { createPool, ends };
+  }
+
+  it("opens one pool per profile", async () => {
+    const { createPool } = mockPools();
+    const mod = await import("./src/pool.js");
+    const fallback = mod.getPool();
+    const named = mod.getPool("DB1");
+    expect(fallback).not.toBe(named);
+    expect(createPool).toHaveBeenCalledTimes(2);
+    expect(createPool).toHaveBeenNthCalledWith(1, expect.objectContaining({ host: "default-host", user: "testuser" }));
+    expect(createPool).toHaveBeenNthCalledWith(2, expect.objectContaining({ host: "db1-host", user: "db1user" }));
+  });
+
+  it("idle-closes only the profile whose timer fired", async () => {
+    mockPools();
+    const mod = await import("./src/pool.js");
+    mod.getPool();
+    mod.getPool("db1");
+    await vi.advanceTimersByTimeAsync(10_001);
+    expect(mod.getPoolStatus("db1").active).toBe(false);
+    expect(mod.getPoolStatus().active).toBe(true);
+  });
+
+  it("shutdown closes every pool and rejects later access", async () => {
+    const { ends } = mockPools();
+    const mod = await import("./src/pool.js");
+    mod.getPool();
+    mod.getPool("db1");
+    await mod.shutdown();
+    expect(ends[0]).toHaveBeenCalledTimes(1);
+    expect(ends[1]).toHaveBeenCalledTimes(1);
+    expect(mod.getPoolStatus().active).toBe(false);
+    expect(mod.getPoolStatus("db1").active).toBe(false);
+    expect(() => mod.getPool()).toThrow("Server is shutting down");
+    expect(() => mod.getPool("db1")).toThrow("Server is shutting down");
+  });
+
+  it("does not open a pool when MYSQL_CONNECTIONS is invalid", async () => {
+    vi.stubEnv("MYSQL_CONNECTIONS", "default");
+    const { createPool } = mockPools();
+    const mod = await import("./src/pool.js");
+    expect(() => mod.getPool()).toThrow('Invalid connection name "default"');
+    expect(createPool).not.toHaveBeenCalled();
+  });
+});
+
+describe("tool connection argument", () => {
+  let createPool: ReturnType<typeof vi.fn>;
+  let handleCallTool: (typeof import("./src/server.js"))["handleCallTool"];
+
+  beforeEach(async () => {
+    vi.resetModules();
+    createPool = vi.fn().mockReturnValue({
+      query: vi.fn().mockResolvedValue([[{ Database: "mydb" }], []]),
+      getConnection: vi.fn(),
+      end: vi.fn().mockResolvedValue(undefined),
+      escapeId: (value: string) => `\`${value}\``,
+    });
+    vi.doMock("mysql2/promise", () => ({ default: { createPool } }));
+    vi.stubEnv("NODE_ENV", "test");
+    vi.stubEnv("MYSQL_HOST", "default-host");
+    vi.stubEnv("MYSQL_USER", "testuser");
+    vi.stubEnv("MYSQL_PASSWORD", "testpass");
+    vi.stubEnv("MYSQL_CONNECTIONS", "db1");
+    vi.stubEnv("MYSQL_DB1_HOST", "db1-host");
+    vi.stubEnv("MYSQL_DB1_USER", "db1user");
+    const mod = await import("./src/server.js");
+    handleCallTool = mod.handleCallTool;
+  });
+
+  afterEach(() => {
+    vi.doUnmock("mysql2/promise");
+  });
+
+  it("uses the default profile when connection is omitted", async () => {
+    await handleCallTool({
+      method: "tools/call",
+      params: { name: "show_databases" },
+    } as any);
+    expect(createPool).toHaveBeenCalledWith(expect.objectContaining({ host: "default-host" }));
+  });
+
+  it("uses the named profile when connection is set", async () => {
+    await handleCallTool({
+      method: "tools/call",
+      params: { name: "show_databases", arguments: { connection: "db1" } },
+    } as any);
+    expect(createPool).toHaveBeenCalledWith(expect.objectContaining({ host: "db1-host", user: "db1user" }));
+  });
+
+  it("rejects an unknown connection and lists known profiles", async () => {
+    await expect(
+      handleCallTool({
+        method: "tools/call",
+        params: { name: "show_databases", arguments: { connection: "missing" } },
+      } as any)
+    ).rejects.toThrow(/Unknown connection "missing"[\s\S]*default, db1/);
+    expect(createPool).not.toHaveBeenCalled();
+  });
+
+  it("rejects a non-string connection", async () => {
+    await expect(
+      handleCallTool({
+        method: "tools/call",
+        params: { name: "show_databases", arguments: { connection: 1 } },
+      } as any)
+    ).rejects.toThrow(/connection must be a string/);
+  });
+
+  it("rejects an invalid MYSQL_CONNECTIONS list without opening a pool", async () => {
+    vi.stubEnv("MYSQL_CONNECTIONS", "db-1");
+    await expect(
+      handleCallTool({
+        method: "tools/call",
+        params: { name: "show_databases" },
+      } as any)
+    ).rejects.toThrow(/Invalid connection name "db-1"/);
+    expect(createPool).not.toHaveBeenCalled();
+  });
+});

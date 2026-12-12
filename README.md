@@ -156,6 +156,15 @@ MYSQL_PASSWORD=strong_password
 # MYSQL_SSL_REJECT_UNAUTHORIZED=true
 # MYSQL_CONNECTION_LIMIT=3
 # MYSQL_IDLE_TIMEOUT_MS=300000
+
+# Extra profiles. The unprefixed variables above are the "default" profile.
+# MYSQL_CONNECTIONS=db1,db2
+# MYSQL_DB1_HOST=db1.internal
+# MYSQL_DB1_USER=mcp_user
+# MYSQL_DB1_PASSWORD=strong_password
+# MYSQL_DB2_HOST=db2.internal
+# MYSQL_DB2_USER=mcp_user
+# MYSQL_DB2_PASSWORD=strong_password
 ```
 
 > **Security note:** Prefer the global `.env` file or environment variables over hardcoding passwords in your opencode config.
@@ -164,7 +173,8 @@ MYSQL_PASSWORD=strong_password
 
 | Variable | Default | Description |
 |---|---|---|
-| `MYSQL_HOST` | `localhost` | MySQL host |
+| `MYSQL_CONNECTIONS` | — | Comma-separated extra profile names (`db1,db2`). The name `default` is reserved for the unprefixed variables. A name `db1` reads `MYSQL_DB1_HOST`, `MYSQL_DB1_PORT`, `MYSQL_DB1_USER`, `MYSQL_DB1_PASSWORD`, `MYSQL_DB1_SSL`, `MYSQL_DB1_SSL_CA`, `MYSQL_DB1_SSL_REJECT_UNAUTHORIZED`, `MYSQL_DB1_CONNECTION_LIMIT`, and `MYSQL_DB1_IDLE_TIMEOUT_MS`, with the same defaults as the unprefixed variables |
+| `MYSQL_HOST` | `localhost` | MySQL host for the `default` profile |
 | `MYSQL_PORT` | `3306` | MySQL port |
 | `MYSQL_USER` | — | MySQL user |
 | `MYSQL_PASSWORD` | — | MySQL password |
@@ -234,6 +244,8 @@ Or point directly at the built file:
 ```
 
 ## Tools
+
+Every tool takes an optional `connection` argument. Omit it to use the `default` profile (the unprefixed `MYSQL_*` variables). Pass `"db1"` to use the profile declared in `MYSQL_CONNECTIONS`.
 
 - **show_databases** — List all databases on the MySQL server
 - **show_tables** — List all tables in a specific database (requires `database`)

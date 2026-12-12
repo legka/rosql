@@ -1,44 +1,83 @@
 import fs from "fs";
 import mysql from "mysql2/promise";
-import { IDLE_MAX, parseIdleTimeout, parseConnectionLimit } from "./config.js";
+import {
+  IDLE_MAX,
+  loadConnectionProfiles,
+  mysqlVar,
+  parseIdleTimeout,
+  UnknownConnectionError,
+  type ConnectionProfile,
+} from "./config.js";
 
-let sslCaCache: Buffer | undefined;
+const sslCaCache = new Map<string, Buffer>();
 
-let pool: mysql.Pool | null = null;
-let idleTimer: ReturnType<typeof setTimeout> | null = null;
-let poolGeneration = 0;
+type Env = Record<string, string | undefined>;
+
+type Slot = {
+  pool: mysql.Pool | null;
+  idleTimer: ReturnType<typeof setTimeout> | null;
+  generation: number;
+};
+
+const slots = new Map<string, Slot>();
 let shuttingDown = false;
 
-export function getPoolStatus(): { active: boolean; generation: number } {
-  return { active: pool !== null, generation: poolGeneration };
+function getSlot(name: string): Slot {
+  let slot = slots.get(name);
+  if (!slot) {
+    slot = { pool: null, idleTimer: null, generation: 0 };
+    slots.set(name, slot);
+  }
+  return slot;
 }
 
-export function buildSslConfig(): object | undefined {
-  if (process.env.MYSQL_SSL !== "true") return undefined;
-  const caPath = process.env.MYSQL_SSL_CA;
-  const rejectUnauthorized = process.env.MYSQL_SSL_REJECT_UNAUTHORIZED !== "false";
+export function getPoolStatus(name = "default"): { active: boolean; generation: number } {
+  const slot = slots.get(name);
+  if (!slot) return { active: false, generation: 0 };
+  return { active: slot.pool !== null, generation: slot.generation };
+}
+
+export function buildSslConfig(env: Env = process.env, prefix = ""): object | undefined {
+  const sslKey = mysqlVar(prefix, "SSL");
+  if (env[sslKey] !== "true") return undefined;
+  const caKey = mysqlVar(prefix, "SSL_CA");
+  const rejectKey = mysqlVar(prefix, "SSL_REJECT_UNAUTHORIZED");
+  const caPath = env[caKey];
+  const rejectUnauthorized = env[rejectKey] !== "false";
   if (!caPath && rejectUnauthorized) {
     throw new Error(
-      "MYSQL_SSL=true requires MYSQL_SSL_CA when certificate verification is enabled; set MYSQL_SSL_REJECT_UNAUTHORIZED=false to disable verification"
+      `${sslKey}=true requires ${caKey} when certificate verification is enabled; set ${rejectKey}=false to disable verification`
     );
   }
   let ca: Buffer | undefined;
   if (caPath) {
-    if (!sslCaCache) sslCaCache = fs.readFileSync(caPath);
-    ca = sslCaCache;
+    let cached = sslCaCache.get(caPath);
+    if (!cached) {
+      cached = fs.readFileSync(caPath);
+      sslCaCache.set(caPath, cached);
+    }
+    ca = cached;
   }
   return { ca, rejectUnauthorized };
 }
 
-/** Resets the idle-close timer; uses poolGeneration to prevent stale callbacks from closing a newer pool. */
-export function scheduleIdleClose() {
-  const timeout = Math.min(parseIdleTimeout(process.env.MYSQL_IDLE_TIMEOUT_MS), IDLE_MAX);
-  if (idleTimer) clearTimeout(idleTimer);
-  const gen = poolGeneration;
-  idleTimer = setTimeout(() => {
-    if (gen !== poolGeneration || shuttingDown) return;
-    const old = pool;
-    pool = null;
+function idleTimeoutFor(profile: ConnectionProfile | undefined): number {
+  const raw = profile?.idleTimeoutMs ?? parseIdleTimeout(process.env.MYSQL_IDLE_TIMEOUT_MS);
+  return Math.min(raw, IDLE_MAX);
+}
+
+/** Resets the idle-close timer for one profile. No-arg calls target `default`. */
+export function scheduleIdleClose(name = "default") {
+  const profiles = loadConnectionProfiles();
+  const profile = profiles.find((item) => item.name === name);
+  const timeout = idleTimeoutFor(profile);
+  const slot = getSlot(name);
+  if (slot.idleTimer) clearTimeout(slot.idleTimer);
+  const gen = slot.generation;
+  slot.idleTimer = setTimeout(() => {
+    if (gen !== slot.generation || shuttingDown) return;
+    const old = slot.pool;
+    slot.pool = null;
     if (old) {
       old.end().catch((e) => {
         console.error("pool.end() failed:", e instanceof Error ? e.message : String(e));
@@ -47,33 +86,47 @@ export function scheduleIdleClose() {
   }, timeout);
 }
 
-/** Returns the singleton pool, creating it on first call and incrementing poolGeneration; arms the idle-close timer on every call. */
-export function getPool(): mysql.Pool {
+/**
+ * Returns the profile's pool, creating it on first use.
+ * No-arg calls return the `default` profile. The name is matched case-insensitively.
+ */
+export function getPool(name = "default"): mysql.Pool {
   if (shuttingDown) throw new Error("Server is shutting down");
-  if (!pool) {
-    const connectionLimit = parseConnectionLimit(process.env.MYSQL_CONNECTION_LIMIT);
-    pool = mysql.createPool({
-      host: process.env.MYSQL_HOST || "localhost",
-      port: Number(process.env.MYSQL_PORT) || 3306,
-      user: process.env.MYSQL_USER,
-      password: process.env.MYSQL_PASSWORD,
+  const profiles = loadConnectionProfiles();
+  const key = name.toLowerCase();
+  const profile = profiles.find((item) => item.name === key);
+  if (!profile) {
+    throw new UnknownConnectionError(name, profiles.map((item) => item.name));
+  }
+  const slot = getSlot(key);
+  if (!slot.pool) {
+    const connectionLimit = profile.connectionLimit;
+    slot.pool = mysql.createPool({
+      host: profile.host,
+      port: profile.port,
+      user: profile.user,
+      password: profile.password,
       connectionLimit,
       multipleStatements: false,
-      ssl: buildSslConfig(),
+      ssl: buildSslConfig(process.env, profile.prefix),
     });
-    poolGeneration++;
+    slot.generation++;
   }
-  scheduleIdleClose();
-  return pool;
+  scheduleIdleClose(key);
+  return slot.pool;
 }
 
 export async function shutdown() {
   if (shuttingDown) return;
   shuttingDown = true;
-  if (idleTimer) clearTimeout(idleTimer);
-  if (pool) {
-    const p = pool;
-    pool = null;
-    await p.end().catch(() => {});
+  const endings: Promise<unknown>[] = [];
+  for (const slot of slots.values()) {
+    if (slot.idleTimer) clearTimeout(slot.idleTimer);
+    if (slot.pool) {
+      const pool = slot.pool;
+      slot.pool = null;
+      endings.push(pool.end().catch(() => {}));
+    }
   }
+  await Promise.all(endings);
 }

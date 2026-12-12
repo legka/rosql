@@ -5,7 +5,7 @@ import {
   type Tool,
 } from "@modelcontextprotocol/sdk/types.js";
 import { getPool } from "./pool.js";
-import { getQueryConfig } from "./config.js";
+import { ConnectionConfigError, UnknownConnectionError, getQueryConfig } from "./config.js";
 import { validateDatabaseName, validateTableName, quoteIdentifier } from "./validation.js";
 import { validateSelectQuery } from "./query-validation.js";
 
@@ -21,7 +21,9 @@ export const TOOL_DEFINITIONS: Tool[] = [
     description: "List all databases on the MySQL server",
     inputSchema: {
       type: "object",
-      properties: {},
+      properties: {
+        connection: { type: "string", description: "Connection profile name. Omit to use the default profile." },
+      },
     },
   },
   {
@@ -30,6 +32,7 @@ export const TOOL_DEFINITIONS: Tool[] = [
     inputSchema: {
       type: "object",
       properties: {
+        connection: { type: "string", description: "Connection profile name. Omit to use the default profile." },
         database: { type: "string", description: "The database name" },
       },
       required: ["database"],
@@ -41,6 +44,7 @@ export const TOOL_DEFINITIONS: Tool[] = [
     inputSchema: {
       type: "object",
       properties: {
+        connection: { type: "string", description: "Connection profile name. Omit to use the default profile." },
         table: { type: "string", description: "The table name (supports database.table format)" },
       },
       required: ["table"],
@@ -52,6 +56,7 @@ export const TOOL_DEFINITIONS: Tool[] = [
     inputSchema: {
       type: "object",
       properties: {
+        connection: { type: "string", description: "Connection profile name. Omit to use the default profile." },
         sql: { type: "string", description: "A single SELECT statement; all table references must be database.table" },
       },
       required: ["sql"],
@@ -259,9 +264,24 @@ async function handleRunSelectQuery(db: ReturnType<typeof getPool>, args: Record
   }
 }
 
+function poolFor(args: Record<string, unknown> | undefined) {
+  const raw = args?.connection;
+  if (raw !== undefined && typeof raw !== "string") {
+    throw new McpError(ErrorCode.InvalidParams, "connection must be a string");
+  }
+  try {
+    return getPool(raw === undefined ? "default" : raw);
+  } catch (error: unknown) {
+    if (error instanceof ConnectionConfigError || error instanceof UnknownConnectionError) {
+      throw new McpError(ErrorCode.InvalidParams, error.message);
+    }
+    throw error;
+  }
+}
+
 export async function handleCallTool(request: CallToolRequest): Promise<ToolResult> {
   try {
-    const db = getPool();
+    const db = poolFor(request.params.arguments);
     switch (request.params.name) {
       case "show_databases":
         return await handleShowDatabases(db);

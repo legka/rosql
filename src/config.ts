@@ -80,3 +80,85 @@ export function getQueryConfig(env: Record<string, string | undefined> = process
     maxOffset: parseQueryMaxOffset(env.MYSQL_QUERY_MAX_OFFSET),
   };
 }
+
+/** MySQL is the only dialect this change opens. Later changes widen the union. */
+export type ConnectionDialect = "mysql";
+
+export interface ConnectionProfile {
+  name: string;
+  dialect: ConnectionDialect;
+  /** Empty for the default profile; otherwise the uppercased name, e.g. `DB1`. */
+  prefix: string;
+  host: string;
+  port: number;
+  user: string | undefined;
+  password: string | undefined;
+  connectionLimit: number;
+  idleTimeoutMs: number;
+}
+
+export class ConnectionConfigError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "ConnectionConfigError";
+  }
+}
+
+export class UnknownConnectionError extends Error {
+  constructor(name: string, known: string[]) {
+    super(`Unknown connection "${name}". Known connections: ${known.join(", ")}`);
+    this.name = "UnknownConnectionError";
+  }
+}
+
+const CONNECTION_NAME_RE = /^[A-Za-z][A-Za-z0-9_]*$/;
+
+type Env = Record<string, string | undefined>;
+
+export function mysqlVar(prefix: string, suffix: string): string {
+  return prefix ? `MYSQL_${prefix}_${suffix}` : `MYSQL_${suffix}`;
+}
+
+function profileFrom(env: Env, name: string, prefix: string): ConnectionProfile {
+  return {
+    name,
+    dialect: "mysql",
+    prefix,
+    host: env[mysqlVar(prefix, "HOST")] || "localhost",
+    port: Number(env[mysqlVar(prefix, "PORT")]) || 3306,
+    user: env[mysqlVar(prefix, "USER")],
+    password: env[mysqlVar(prefix, "PASSWORD")],
+    connectionLimit: parseConnectionLimit(env[mysqlVar(prefix, "CONNECTION_LIMIT")]),
+    idleTimeoutMs: parseIdleTimeout(env[mysqlVar(prefix, "IDLE_TIMEOUT_MS")]),
+  };
+}
+
+/** Parses `MYSQL_CONNECTIONS`. Empty or unset means no extra profiles. */
+export function parseConnectionNames(raw: string | undefined): string[] {
+  if (!raw || !raw.trim()) return [];
+  const seen = new Set<string>();
+  const names: string[] = [];
+  for (const part of raw.split(",")) {
+    const token = part.trim();
+    if (!token || !CONNECTION_NAME_RE.test(token) || token.toLowerCase() === "default") {
+      throw new ConnectionConfigError(`Invalid connection name "${token}" in MYSQL_CONNECTIONS`);
+    }
+    const key = token.toLowerCase();
+    if (seen.has(key)) {
+      throw new ConnectionConfigError(`Duplicate connection name "${token}" in MYSQL_CONNECTIONS`);
+    }
+    seen.add(key);
+    names.push(key);
+  }
+  return names;
+}
+
+/** Default profile first, then each name in `MYSQL_CONNECTIONS`. */
+export function loadConnectionProfiles(env: Env = process.env): ConnectionProfile[] {
+  const names = parseConnectionNames(env.MYSQL_CONNECTIONS);
+  const profiles = [profileFrom(env, "default", "")];
+  for (const name of names) {
+    profiles.push(profileFrom(env, name, name.toUpperCase()));
+  }
+  return profiles;
+}
