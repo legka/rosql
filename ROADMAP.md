@@ -14,7 +14,7 @@ Each step is its own branch, stacked on the previous one. Steps 2–9 go through
 - [x] **10. Load dotenv beside the config file.** The default file is `.env` in the resolved config file's directory. `ROSQL_ENV` overrides that path. `MYSQL_CONFIG` and `MYSQL_ENV` are retired.
 - [x] **11. Read the config once per process.** `getPool` and the idle timer share one parse. A later edit of the file does not affect an open pool.
 - [x] **12. Isolate the integration CLI.** The CLI process in `npm run test:integration` receives `ROSQL_CONFIG` and `NODE_ENV=test`, so a repo `./.rosql/config.ini` cannot replace the Docker fixture.
-- [ ] **13. Check the release tag.** The release workflow should fail when the `v*` tag does not match `src/version.ts`.
+- [x] **13. Check the release tag.** The release workflow fails when the `v*` tag does not match `src/version.ts` and `package.json`.
 - [ ] **14. Quote Postgres catalog names.** `show_tables` and `show_create_table` should quote identifiers the way the MySQL path uses `escapeId`.
 - [ ] **15. Keep TLS settings together.** `ssl_reject_unauthorized` should be a profile field, with `ssl` and `ssl_ca`.
 - [ ] **16. Collapse the query-limit parsers.** The six parsers in `src/config.ts` share one clamp with different defaults.

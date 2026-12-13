@@ -19,6 +19,9 @@ jobs:
           node-version: 20
           cache: 'npm'
 
+      - name: Check the tag matches the version
+        run: node scripts/check-release-version.mjs "${GITHUB_REF_NAME}"
+
       - name: Install Dependencies
         run: npm ci
 
