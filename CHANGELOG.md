@@ -1,0 +1,44 @@
+# Changelog
+
+Notable changes in the 3.0.x series. Releases before 3.0.0 are not listed.
+
+## [3.0.1] - Unreleased
+
+### Added
+
+- `./.rosql/config.ini` is the project config. It replaces `~/.rosql/config.ini` instead of merging with it. `ROSQL_CONFIG` names a different file, and a missing path is an error.
+- `.env` beside the resolved config file is loaded. `ROSQL_ENV` names a different dotenv file. A missing dotenv file is ignored.
+- `rosql profiles` lists name, title, dialect, and host, marks the default profile, and does not print a password.
+- `ROSQL_VERBOSE=1` (or `true`) and `rosql --verbose` / `-v` log the config file path, the profile in use, and pool open or close on stderr. Logging stays off unless asked, so MCP stdout stays clean.
+
+### Changed
+
+- A config file is required. `MYSQL_HOST`, `MYSQL_CONNECTIONS`, and `MYSQL_<NAME>_*` no longer describe a profile. `password_env` still names an environment variable.
+- `MYSQL_CONFIG` and `MYSQL_ENV` are retired. When set, they are ignored after one warning.
+- The config file is read once per process. A later edit does not affect an open pool.
+- `ssl_reject_unauthorized` is profile-only, with `ssl` and `ssl_ca`. Setting it in `[common]` fails.
+- `encrypt-password` help and the README say the key must be kept permanently: in the process environment, in `.env` beside the config file, or in the file named by `ROSQL_ENV`. The command does not create a key.
+- A `v*` release stops when the tag does not match `src/version.ts` and `package.json`.
+
+### Fixed
+
+- Postgres `show_tables` and `show_create_table` pass the schema and table as bound parameters.
+
+## [3.0.0] - 2026-12-13
+
+### Added
+
+- The package is `rosql`. The MCP server is `rosql-mcp` and the CLI is `rosql`. Config lives in `~/.rosql`. `~/.mysql-mcp-server` and `~/.mysql-schema-mcp-server` still load, with a warning to move them.
+- Named profiles, selected with `connection`. A profile can set `dialect` to `mysql` or `postgres`.
+- The `rosql` CLI runs `show-databases`, `show-tables`, `show-create-table`, `query`, `encrypt-password`, `version`, and `help`, then exits.
+- Profiles load from `config.ini`. `[common]` holds `default_profile` and shared limits. Each other section is a profile.
+- `password_base64` and `password_encrypted` (AES-256-GCM, a `v1:` token). The key is `ROSQL_KEY`, or the variable named by `password_key_env`.
+- `rosql <command> --help`, `rosql help <command>`, and `rosql version` / `--version` / `-V`.
+- A GitHub release attaches both self-contained binaries, `rosql-mcp` and `rosql`.
+
+### Changed
+
+- Connection settings belong on the profile: `title`, `description`, `dialect`, `host`, `port`, `database`, `user`, the password sources, `password_key_env`, `ssl`, and `ssl_ca`. Those keys are rejected in `[common]`.
+
+[3.0.1]: https://github.com/legka/mysql-mcp-server/compare/v3.0.0...HEAD
+[3.0.0]: https://github.com/legka/mysql-mcp-server/releases/tag/v3.0.0
