@@ -171,6 +171,36 @@ Set `ROSQL_CONFIG` to point at a different file. A missing file is an error. `MY
 export ROSQL_ENV=/path/to/custom.env
 ```
 
+## Encrypted password
+
+`password_encrypted` stores a `v1:` token on the profile. The key stays in the environment.
+
+Create a 32-byte key. The command does not create one when `ROSQL_KEY` is missing:
+
+```bash
+export ROSQL_KEY="$(openssl rand -base64 32)"
+```
+
+Print a token. `printf` does not add a newline. `echo` does, and that newline becomes part of the password:
+
+```bash
+printf '%s' 'strong_password' | rosql encrypt-password
+```
+
+Put the printed line on the profile and remove any other password source:
+
+```ini
+password_encrypted = v1:...
+```
+
+Keep that key permanently. The `v1:` token cannot be decrypted without the same key, and the password cannot be recovered from the token. Store `ROSQL_KEY` where it is present whenever `rosql` or `rosql-mcp` starts:
+
+- The process environment, such as the MCP client configuration.
+- `.env` in the same directory as the config file (`./.rosql/.env` or `~/.rosql/.env`).
+- The file named by `ROSQL_ENV`.
+
+Do not put the key in `config.ini`. A `ROSQL_KEY` already set in the process is kept; the `.env` file does not replace it. To use another variable, run `rosql encrypt-password --key-env NAME`, set `password_key_env = NAME` on the profile, and store `NAME` in one of the same places. `rosql encrypt-password --help` prints these steps.
+
 > [!NOTE]
 > The `EXPLAIN` preflight checks are heuristic safeguards designed to block heavy scans or accidental denial of service (DoS). Since summing estimated rows and checking for full-table scans can both over- and under-estimate execution costs, these limits are treated as best-effort defense-in-depth measures. Scoping your MySQL user privileges is the primary line of defense.
 

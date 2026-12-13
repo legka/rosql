@@ -67,7 +67,21 @@ The default profile is marked. Passwords are not printed.
   "encrypt-password": `Usage: rosql encrypt-password [--key-env <name>]
 
 Read a password from stdin and print a password_encrypted value.
-The key is 32 bytes of standard base64 in the named variable. Default: ROSQL_KEY.
+Create a 32-byte key with: openssl rand -base64 32
+This command does not create a key.
+Use printf so the password has no trailing newline:
+
+  export ROSQL_KEY="$(openssl rand -base64 32)"
+  printf '%s' 'strong_password' | rosql encrypt-password
+
+Put the printed v1: token on the profile as password_encrypted and remove any other password source.
+Keep the key permanently. The token cannot be decrypted without that same key, and the password cannot be recovered from the token.
+Store ROSQL_KEY where it is present whenever rosql or rosql-mcp starts:
+  - the process environment, such as the MCP client configuration
+  - .env in the same directory as the config file
+  - the file named by ROSQL_ENV
+Do not put the key in config.ini. A key already set in the process is kept; the .env file does not replace it.
+--key-env names another variable; set password_key_env to that name on the profile and store that variable in one of the same places.
 
 --key-env <name>   Environment variable holding the key. Default: ROSQL_KEY.
 `,

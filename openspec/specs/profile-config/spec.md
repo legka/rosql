@@ -116,8 +116,12 @@ A profile SHALL set at most one of `password`, `password_env`, `password_base64`
 - **THEN** stdout contains `password_encrypted`
 
 ### Requirement: Encrypt command
-`rosql encrypt-password` SHALL read a password from stdin and write a `password_encrypted` value to stdout. It SHALL use `ROSQL_KEY` unless `--key-env` names another variable. It SHALL NOT open a database connection.
+`rosql encrypt-password` SHALL read a password from stdin and write a `password_encrypted` value to stdout. It SHALL use `ROSQL_KEY` unless `--key-env` names another variable. It SHALL NOT open a database connection and SHALL NOT generate a key when `ROSQL_KEY` is missing. `rosql encrypt-password --help` SHALL explain how to create the 32-byte key, that the password is read without a trailing newline, that the printed token is stored as `password_encrypted`, and that the key must be kept permanently in the process environment, in `.env` beside the config file, or in the file named by `ROSQL_ENV`.
 
 #### Scenario: Prints a token
 - **WHEN** the user runs `rosql encrypt-password` with a password on stdin and a valid `ROSQL_KEY`
 - **THEN** stdout is a `v1:` token and the exit code is 0
+
+#### Scenario: Help explains the key and the token
+- **WHEN** the user runs `rosql encrypt-password --help`
+- **THEN** stdout contains `openssl rand -base64 32`, `password_encrypted`, `.env`, and `ROSQL_ENV`, and no pool is opened

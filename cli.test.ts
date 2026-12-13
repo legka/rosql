@@ -108,6 +108,12 @@ describe("rosql", () => {
     expect(topic.code).toBe(0);
     expect(topic.stdout).toContain("--key-env");
     expect(topic.stdout).toContain("stdin");
+    expect(topic.stdout).toContain("openssl rand -base64 32");
+    expect(topic.stdout).toContain("password_encrypted");
+    expect(topic.stdout).toContain("printf");
+    expect(topic.stdout).toContain("Keep the key permanently");
+    expect(topic.stdout).toContain(".env");
+    expect(topic.stdout).toContain("ROSQL_ENV");
     expect(createPool).not.toHaveBeenCalled();
   });
 
