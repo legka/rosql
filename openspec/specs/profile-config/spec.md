@@ -30,7 +30,7 @@ When `ROSQL_CONFIG` is set, the server SHALL read that file. A set path that doe
 - **THEN** profiles are loaded from the old file and stderr warns to move the directory to `~/.rosql`
 
 ### Requirement: Common defaults and profiles
-`[common]` SHALL be the only reserved section and SHALL supply defaults for shared settings. Every other section SHALL be a profile whose id is the section name. A profile SHALL replace only the shared keys it sets. `title`, `description`, `dialect`, `host`, `port`, `database`, `user`, `password`, `password_env`, `password_base64`, `password_encrypted`, `password_key_env`, `ssl`, and `ssl_ca` SHALL be profile fields. Setting one of them in `[common]` SHALL fail configuration. `default_profile` SHALL name the profile used when a call omits `connection`.
+`[common]` SHALL be the only reserved section and SHALL supply defaults for shared settings. Every other section SHALL be a profile whose id is the section name. A profile SHALL replace only the shared keys it sets. `title`, `description`, `dialect`, `host`, `port`, `database`, `user`, `password`, `password_env`, `password_base64`, `password_encrypted`, `password_key_env`, `ssl`, `ssl_ca`, and `ssl_reject_unauthorized` SHALL be profile fields. Setting one of them in `[common]` SHALL fail configuration. `default_profile` SHALL name the profile used when a call omits `connection`.
 
 #### Scenario: Shared limit overridden by one profile
 - **WHEN** `[common]` sets `max_rows` to 1000 and `[pg1]` sets `max_rows` to 100

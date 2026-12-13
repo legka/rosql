@@ -16,7 +16,7 @@ Each step is its own branch, stacked on the previous one. Steps 2–9 go through
 - [x] **12. Isolate the integration CLI.** The CLI process in `npm run test:integration` receives `ROSQL_CONFIG` and `NODE_ENV=test`, so a repo `./.rosql/config.ini` cannot replace the Docker fixture.
 - [x] **13. Check the release tag.** The release workflow fails when the `v*` tag does not match `src/version.ts` and `package.json`.
 - [x] **14. Quote Postgres catalog names.** `show_tables` and `show_create_table` pass the schema and table as bound parameters.
-- [ ] **15. Keep TLS settings together.** `ssl_reject_unauthorized` should be a profile field, with `ssl` and `ssl_ca`.
+- [x] **15. Keep TLS settings together.** `ssl_reject_unauthorized` is a profile field, with `ssl` and `ssl_ca`. Setting it in `[common]` fails configuration.
 - [ ] **16. Collapse the query-limit parsers.** The six parsers in `src/config.ts` share one clamp with different defaults.
 - [ ] **17. List profiles.** `rosql profiles` prints name, title, dialect, and host, and does not print a password.
 - [ ] **18. Document encrypt-password.** Explain how to create `ROSQL_KEY`, how to run `encrypt-password`, and where the token goes. Generating a key when `ROSQL_KEY` is missing is undecided.

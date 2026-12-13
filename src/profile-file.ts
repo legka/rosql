@@ -45,7 +45,7 @@ export const CONFIG_FIELDS: ConfigField[] = [
   { key: "password_key_env", scope: "profile", defaultText: "ROSQL_KEY", description: "Environment variable holding the base64 32-byte key for password_encrypted" },
   { key: "ssl", scope: "profile", defaultText: "false", description: "true enables TLS" },
   { key: "ssl_ca", scope: "profile", defaultText: "none", description: "CA certificate file. Required when ssl is true and verification is on" },
-  { key: "ssl_reject_unauthorized", scope: "both", defaultText: "true", description: "false skips server certificate verification" },
+  { key: "ssl_reject_unauthorized", scope: "profile", defaultText: "true", description: "false skips server certificate verification" },
   { key: "connection_limit", scope: "both", defaultText: "3", description: "Max connections in the pool, capped at 100" },
   { key: "idle_timeout_ms", scope: "both", defaultText: "300000", description: "Close an idle pool after this many milliseconds, minimum 10000, capped at 86400000" },
   { key: "max_rows", scope: "both", defaultText: "1000", description: "Maximum rows returned, capped at 100000" },

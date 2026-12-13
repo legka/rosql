@@ -74,7 +74,7 @@ describe("profilesFromIni", () => {
   });
 
   it("rejects connection settings in common", () => {
-    for (const key of ["host", "user", "password", "password_env", "ssl", "ssl_ca", "dialect"]) {
+    for (const key of ["host", "user", "password", "password_env", "ssl", "ssl_ca", "ssl_reject_unauthorized", "dialect"]) {
       expect(() => profilesFromIni(`[common]\n${key} = x\n\n[local]\nhost = h\n`)).toThrow(
         `Unknown setting "${key}" in [common]`
       );
@@ -270,6 +270,7 @@ describe("formatConfigHelp", () => {
     expect(help).toMatch(/^ {2}host +profile /m);
     expect(help).toMatch(/^ {2}password_encrypted +profile /m);
     expect(help).toMatch(/^ {2}ssl_ca +profile /m);
+    expect(help).toMatch(/^ {2}ssl_reject_unauthorized +profile /m);
     expect(help).toMatch(/^ {2}max_rows +both /m);
   });
 });

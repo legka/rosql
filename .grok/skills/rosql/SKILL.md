@@ -36,6 +36,6 @@ The result is JSON: `{ rows, meta }`. `meta.truncated` means the rows are incomp
 
 ## Config
 
-Profiles come only from the config file. `ROSQL_CONFIG` selects the file. Otherwise `./.rosql/config.ini` is used when it exists, then `~/.rosql/config.ini`. A missing file is an error. `MYSQL_CONFIG` is retired. `password_env` reads `.env` beside the config file, or the file named by `ROSQL_ENV`. `[common]` holds `default_profile` and shared limits. Connection settings (`dialect`, `host`, `port`, `database`, `user`, password sources, `password_key_env`, `ssl`, `ssl_ca`) belong only on a profile, along with `title` and `description`. `rosql help` lists every parameter and its scope.
+Profiles come only from the config file. `ROSQL_CONFIG` selects the file. Otherwise `./.rosql/config.ini` is used when it exists, then `~/.rosql/config.ini`. A missing file is an error. `MYSQL_CONFIG` is retired. `password_env` reads `.env` beside the config file, or the file named by `ROSQL_ENV`. `[common]` holds `default_profile` and shared limits. Connection settings (`dialect`, `host`, `port`, `database`, `user`, password sources, `password_key_env`, `ssl`, `ssl_ca`, `ssl_reject_unauthorized`) belong only on a profile, along with `title` and `description`. `rosql help` lists every parameter and its scope.
 
 A password is one of `password`, `password_env`, `password_base64`, or `password_encrypted`. Do not invent a password or print one. To produce an encrypted value, the operator runs `rosql encrypt-password` with the password on stdin and the key in `ROSQL_KEY`.
