@@ -1059,7 +1059,22 @@ describe("postgres tools", () => {
       method: "tools/call",
       params: { name: "show_tables", arguments: { database: "app" } },
     } as any);
-    expect(query.mock.calls[0][0]).toContain("n.nspname = 'app'");
+    expect(query.mock.calls[0][0]).toContain("n.nspname = $1");
+    expect(query.mock.calls[0][0]).not.toContain("'app'");
+    expect(query.mock.calls[0][1]).toEqual(["app"]);
+  });
+
+  it("binds schema and table for show_create_table", async () => {
+    query.mockResolvedValue({ rows: [{ "Create Table": "CREATE TABLE app.users ();" }], fields: [] });
+    await handleCallTool({
+      method: "tools/call",
+      params: { name: "show_create_table", arguments: { table: "app.users" } },
+    } as any);
+    const sql = query.mock.calls[0][0] as string;
+    expect(sql).toContain("n.nspname = $1 AND c.relname = $2");
+    expect(sql).not.toContain("'app'");
+    expect(sql).not.toContain("'users'");
+    expect(query.mock.calls[0][1]).toEqual(["app", "users"]);
   });
 
   it("requires schema.table for show_create_table", async () => {

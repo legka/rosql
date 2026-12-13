@@ -81,9 +81,9 @@ async function handleShowTables(db: ReturnType<typeof getPool>, args: Record<str
   const dbErr = validateDatabaseName(database);
   if (dbErr) throw new McpError(ErrorCode.InvalidParams, dbErr);
   const sql = db.dialect === "postgres"
-    ? `SELECT c.relname AS table_name FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = '${database}' AND c.relkind IN ('r', 'p', 'v', 'm', 'f') ORDER BY 1`
+    ? `SELECT c.relname AS table_name FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = $1 AND c.relkind IN ('r', 'p', 'v', 'm', 'f') ORDER BY 1`
     : `SHOW TABLES FROM ${db.escapeId(database)}`;
-  const [rows] = await db.query(sql);
+  const [rows] = await db.query(sql, db.dialect === "postgres" ? [database] : undefined);
   return {
     content: [{ type: "text" as const, text: JSON.stringify(rows, null, 2) }],
   };
@@ -107,7 +107,8 @@ async function handleShowCreateTable(db: ReturnType<typeof getPool>, args: Recor
       `COALESCE((SELECT ', ' || string_agg(pg_catalog.pg_get_constraintdef(con.oid), ', ' ORDER BY con.conname) FROM pg_catalog.pg_constraint con WHERE con.conrelid = c.oid), '') || ` +
       `');' AS "Create Table" ` +
       `FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace ` +
-      `WHERE n.nspname = '${schema}' AND c.relname = '${relation}'`
+      `WHERE n.nspname = $1 AND c.relname = $2`,
+      [schema, relation],
     );
     return {
       content: [{ type: "text" as const, text: JSON.stringify(rows, null, 2) }],

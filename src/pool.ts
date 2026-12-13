@@ -16,7 +16,7 @@ export interface DbConnection {
 export interface DbPool {
   dialect: "mysql" | "postgres";
   limits: QueryConfig;
-  query(sql: string): Promise<[any[], any]>;
+  query(sql: string, params?: readonly unknown[]): Promise<[any[], any]>;
   escapeId(name: string): string;
   getConnection(): Promise<DbConnection>;
   end(): Promise<void>;
@@ -36,7 +36,8 @@ function wrapMysql(pool: mysql.Pool, limits: QueryConfig): DbPool {
   return {
     dialect: "mysql",
     limits,
-    query: (sql) => pool.query(sql) as Promise<[any[], any]>,
+    query: (sql, params) =>
+      (params ? pool.query(sql, params as any[]) : pool.query(sql)) as Promise<[any[], any]>,
     escapeId: (name) => pool.escapeId(name),
     async getConnection() {
       const conn = await pool.getConnection();
@@ -53,8 +54,8 @@ function wrapPg(pool: pg.Pool, limits: QueryConfig): DbPool {
   return {
     dialect: "postgres",
     limits,
-    query: async (sql) => {
-      const result = await pool.query(sql);
+    query: async (sql, params) => {
+      const result = await pool.query(sql, params as any[] | undefined);
       return [result.rows, result.fields];
     },
     escapeId: quotePgIdent,
