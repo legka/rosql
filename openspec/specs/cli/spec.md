@@ -51,6 +51,21 @@ A successful tool result SHALL be written to stdout and the process SHALL exit 0
 - **WHEN** the user runs `rosql help`
 - **THEN** usage is on stdout and the exit code is 0
 
+### Requirement: Profile list
+`rosql profiles` SHALL print each profile's name, title, dialect, and host on stdout and exit 0. It SHALL mark the default profile. It SHALL NOT print a password, SHALL NOT open a pool, and SHALL take no arguments.
+
+#### Scenario: Lists profiles
+- **WHEN** the user runs `rosql profiles`
+- **THEN** stdout contains each profile's name, dialect, and host, the default profile is marked, and no pool is opened
+
+#### Scenario: Password stays hidden
+- **WHEN** a profile has a password
+- **THEN** stdout does not contain that password
+
+#### Scenario: Extra argument
+- **WHEN** the user runs `rosql profiles extra`
+- **THEN** the exit code is 2
+
 ### Requirement: Command help
 `rosql <command> --help`, `rosql <command> -h`, and `rosql help <command>` SHALL print that command's usage on stdout and exit 0. They SHALL NOT open a pool, SHALL NOT require the command's arguments, and SHALL NOT print the config catalog. `rosql help` and `rosql --help` SHALL still print the full usage, including the config section. An unknown command with `--help` SHALL exit 2. `rosql encrypt-password --help` SHALL NOT read a password from stdin.
 

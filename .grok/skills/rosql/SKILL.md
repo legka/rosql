@@ -24,7 +24,7 @@ Use the MCP tools when they are available. Otherwise use the `rosql` command. Do
 
 Pass `connection` / `--connection <id>` to pick a profile. Omit it to use the default profile. A project `./.rosql/config.ini` is used when it exists, otherwise `~/.rosql/config.ini`. `ROSQL_CONFIG` overrides both.
 
-`rosql <command> --help` prints that command. `rosql help` also prints the config file.
+`rosql profiles` lists name, title, dialect, and host, and does not print a password. `rosql <command> --help` prints that command. `rosql help` also prints the config file.
 
 On Postgres, the `database` argument is a schema name. `show_create_table` requires `schema.table`.
 

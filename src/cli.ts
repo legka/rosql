@@ -1,7 +1,7 @@
 import { McpError } from "@modelcontextprotocol/sdk/types.js";
 import { loadProjectEnv } from "./env.js";
 import { encryptPassword, keyFromEnv, PASSWORD_KEY_ENV, PasswordCryptoError } from "./password-crypto.js";
-import { formatConfigHelp, resolveConfigFile } from "./profile-file.js";
+import { formatConfigHelp, loadRuntimeConfig, resolveConfigFile, type RuntimeConfig } from "./profile-file.js";
 import { shutdown } from "./pool.js";
 import { handleCallTool } from "./tools.js";
 import { VERSION } from "./version.js";
@@ -16,6 +16,7 @@ Commands:
   show-create-table <table>
   query <sql>
   encrypt-password   Read a password from stdin and print a password_encrypted value
+  profiles           List profiles. Does not print passwords
   version            Print the rosql version
   help [command]     This page, or help for one command
 
@@ -57,6 +58,11 @@ ${CONNECTION_FLAG}
   version: `Usage: rosql version
 
 Print the rosql version.
+`,
+  profiles: `Usage: rosql profiles
+
+List each profile's name, title, dialect, and host.
+The default profile is marked. Passwords are not printed.
 `,
   "encrypt-password": `Usage: rosql encrypt-password [--key-env <name>]
 
@@ -145,6 +151,10 @@ export function parseCliArgs(argv: string[]): { ok: true; invocation: Invocation
       invocation: { help: true, command: topic && topic !== "help" ? topic : "help", positionals: [], connection, keyEnv },
     };
   }
+  if (command === "profiles") {
+    if (positionals.length > 1) return { ok: false, result: fail("profiles takes no arguments") };
+    return { ok: true, invocation: { help: false, command: "profiles", positionals: [], connection, keyEnv } };
+  }
   if (version || command === "version") {
     const extra = positionals.filter((word) => word !== "version");
     if (extra.length > 0) return { ok: false, result: fail("version takes no arguments") };
@@ -174,6 +184,30 @@ function encryptPasswordCommand(invocation: Invocation, stdin: string): CliResul
   }
 }
 
+function formatProfiles(runtime: RuntimeConfig): string {
+  const rows = [
+    ["name", "title", "dialect", "host", "default"],
+    ...runtime.profiles.map((profile) => [
+      profile.name,
+      profile.title ?? "",
+      profile.dialect,
+      profile.host,
+      profile.name === runtime.defaultName ? "yes" : "",
+    ]),
+  ];
+  const widths = rows[0].map((_, index) => Math.max(...rows.map((row) => row[index].length)));
+  return rows.map((row) => row.map((cell, index) => cell.padEnd(widths[index])).join("  ").trimEnd()).join("\n") + "\n";
+}
+
+function profilesCommand(): CliResult {
+  try {
+    return { code: 0, stdout: formatProfiles(loadRuntimeConfig()), stderr: "" };
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    return { code: 1, stdout: "", stderr: `${message}\n` };
+  }
+}
+
 function toolRequest(name: string, args: Record<string, unknown>) {
   return { method: "tools/call" as const, params: { name, arguments: args } };
 }
@@ -189,6 +223,7 @@ export async function executeCli(argv: string[], options?: { stdin?: string }): 
   if (invocation.command === "version") {
     return { code: 0, stdout: `rosql ${VERSION}\n`, stderr: "" };
   }
+  if (invocation.command === "profiles") return profilesCommand();
   if (invocation.command === "encrypt-password") {
     return encryptPasswordCommand(invocation, options?.stdin ?? "");
   }

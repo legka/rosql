@@ -47,6 +47,37 @@ describe("rosql", () => {
     expect(createPool).not.toHaveBeenCalled();
   });
 
+  it("lists profiles without a password or a pool", async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "rosql-profiles-"));
+    const file = path.join(dir, "config.ini");
+    fs.writeFileSync(file, `[common]\ndefault_profile = local\n\n[local]\ntitle = Local MySQL\ndialect = mysql\nhost = db.local\npassword = super-secret\n\n[pg1]\ndialect = postgres\nhost = pg.internal\npassword_env = PG1_PASSWORD\n`);
+    vi.stubEnv("ROSQL_CONFIG", file);
+    vi.stubEnv("PG1_PASSWORD", "env-secret");
+    const result = await executeCli(["profiles"]);
+    expect(result.code).toBe(0);
+    expect(result.stdout).toContain("local");
+    expect(result.stdout).toContain("Local MySQL");
+    expect(result.stdout).toContain("mysql");
+    expect(result.stdout).toContain("db.local");
+    expect(result.stdout).toContain("pg1");
+    expect(result.stdout).toContain("postgres");
+    expect(result.stdout).toContain("pg.internal");
+    expect(result.stdout).toMatch(/local\s+Local MySQL\s+mysql\s+db\.local\s+yes/);
+    expect(result.stdout).not.toContain("super-secret");
+    expect(result.stdout).not.toContain("env-secret");
+    expect(result.stdout).not.toContain("PG1_PASSWORD");
+    expect(result.stderr).toBe("");
+    expect(createPool).not.toHaveBeenCalled();
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+
+  it("exits 2 when profiles has an argument", async () => {
+    const result = await executeCli(["profiles", "extra"]);
+    expect(result.code).toBe(2);
+    expect(result.stderr).toContain("profiles takes no arguments");
+    expect(createPool).not.toHaveBeenCalled();
+  });
+
   it("prints help on stdout and does not open a pool", async () => {
     const result = await executeCli(["help"]);
     expect(result.code).toBe(0);
