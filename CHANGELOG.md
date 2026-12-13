@@ -11,6 +11,7 @@ Notable changes in the 3.0.x series. Releases before 3.0.0 are not listed.
 - `rosql profiles` lists name, title, dialect, and host, marks the default profile, and does not print a password.
 - `ROSQL_VERBOSE=1` (or `true`) and `rosql --verbose` / `-v` log the config file path, the profile in use, and pool open or close on stderr. Logging stays off unless asked, so MCP stdout stays clean.
 - `npm run release-check` runs the version and changelog check, then lint, unit tests, and the build. `npm run release-check -- v3.0.1` checks that tag. It does not publish.
+- The README explains how to publish a `v*` release.
 
 ### Changed
 

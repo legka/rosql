@@ -280,6 +280,27 @@ npm run test:integration # MySQL 8.4 and Postgres 16 in Docker, then the tools a
 npm run release-check    # version, changelog, lint, unit tests, and build
 ```
 
+## Release
+
+A release is an annotated `v*` tag. Pushing that tag runs `.github/workflows/release.yml`, which publishes `rosql-mcp` and `rosql`. Pushing the branch leaves the release unpublished. GitHub fills the release notes from the commits. The curated list stays in `CHANGELOG.md`.
+
+Prepare the commit you will tag:
+
+1. Set `src/version.ts` and `package.json` `"version"` to the same value.
+2. In `CHANGELOG.md`, give that version a dated section, `## [3.0.1] - 2026-12-13`. The check looks for a `## [version]` heading. A longer heading such as `## [3.0.10]`, or the version written only in a sentence, does not count. Point the version link at the bottom at the compare from the previous tag to this one, `v3.0.0...v3.0.1`.
+3. Run `npm run release-check`. It checks the version and the changelog, then lint, unit tests, and the build. `npm run release-check -- v3.0.1` names the tag. The command does not publish.
+4. Commit those changes and push the branch.
+
+Tag that commit. `v3.0.0` used this form:
+
+```bash
+git push origin release-3.0.x
+git tag -a v3.0.1 -m "release 3.0.1"
+git push origin v3.0.1
+```
+
+The workflow stops before `npm ci` when the tag differs from `src/version.ts` and `package.json`, or when `CHANGELOG.md` has no `## [version]` section for it.
+
 ## Upgrading to rosql
 
 The MCP command is `rosql-mcp`. The terminal command is `rosql`. The config directory is `~/.rosql`.
