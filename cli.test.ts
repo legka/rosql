@@ -6,6 +6,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 describe("rosql", () => {
   let createPool: ReturnType<typeof vi.fn>;
   let executeCli: (typeof import("./src/cli.js"))["executeCli"];
+  let cliReadsStdin: (typeof import("./src/cli.js"))["cliReadsStdin"];
   let loadProjectEnv: (typeof import("./src/env.js"))["loadProjectEnv"];
 
   beforeEach(async () => {
@@ -25,7 +26,7 @@ describe("rosql", () => {
       getConnection: vi.fn(),
     }));
     vi.doMock("mysql2/promise", () => ({ default: { createPool } }));
-    ({ executeCli } = await import("./src/cli.js"));
+    ({ executeCli, cliReadsStdin } = await import("./src/cli.js"));
     ({ loadProjectEnv } = await import("./src/env.js"));
   });
 
@@ -41,6 +42,53 @@ describe("rosql", () => {
     expect(result.stdout).toContain("title");
     expect(result.stdout).toContain("max_rows");
     expect(result.stderr).toBe("");
+    expect(createPool).not.toHaveBeenCalled();
+  });
+
+  it("prints help for one command and does not open a pool", async () => {
+    const result = await executeCli(["show-tables", "--help"]);
+    expect(result.code).toBe(0);
+    expect(result.stdout).toContain("Usage: rosql show-tables <database>");
+    expect(result.stdout).toContain("--connection");
+    expect(result.stdout).not.toContain("[common]");
+    expect(result.stderr).toBe("");
+    expect(createPool).not.toHaveBeenCalled();
+  });
+
+  it("accepts -h and help <command>", async () => {
+    const short = await executeCli(["query", "-h"]);
+    const topic = await executeCli(["help", "encrypt-password"]);
+    expect(short.code).toBe(0);
+    expect(short.stdout).toContain("Usage: rosql query <sql>");
+    expect(short.stdout).not.toContain("[common]");
+    expect(topic.code).toBe(0);
+    expect(topic.stdout).toContain("--key-env");
+    expect(topic.stdout).toContain("stdin");
+    expect(createPool).not.toHaveBeenCalled();
+  });
+
+  it("does not run a command when --help follows its arguments", async () => {
+    const result = await executeCli(["show-tables", "app", "--help"]);
+    expect(result.code).toBe(0);
+    expect(result.stdout).toContain("Usage: rosql show-tables <database>");
+    expect(createPool).not.toHaveBeenCalled();
+  });
+
+  it("skips stdin when encrypt-password is asked for help", async () => {
+    expect(cliReadsStdin(["encrypt-password"])).toBe(true);
+    expect(cliReadsStdin(["encrypt-password", "--help"])).toBe(false);
+    expect(cliReadsStdin(["encrypt-password", "-h"])).toBe(false);
+    const result = await executeCli(["encrypt-password", "--help"]);
+    expect(result.code).toBe(0);
+    expect(result.stdout).toContain("stdin");
+    expect(result.stderr).toBe("");
+    expect(createPool).not.toHaveBeenCalled();
+  });
+
+  it("exits 2 when --help names an unknown command", async () => {
+    const result = await executeCli(["drop-database", "--help"]);
+    expect(result.code).toBe(2);
+    expect(result.stderr).toContain("Unknown command");
     expect(createPool).not.toHaveBeenCalled();
   });
 

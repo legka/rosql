@@ -50,3 +50,18 @@ A successful tool result SHALL be written to stdout and the process SHALL exit 0
 #### Scenario: Help
 - **WHEN** the user runs `rosql help`
 - **THEN** usage is on stdout and the exit code is 0
+
+### Requirement: Command help
+`rosql <command> --help`, `rosql <command> -h`, and `rosql help <command>` SHALL print that command's usage on stdout and exit 0. They SHALL NOT open a pool, SHALL NOT require the command's arguments, and SHALL NOT print the config catalog. `rosql help` and `rosql --help` SHALL still print the full usage, including the config section. An unknown command with `--help` SHALL exit 2. `rosql encrypt-password --help` SHALL NOT read a password from stdin.
+
+#### Scenario: One command
+- **WHEN** the user runs `rosql show-tables --help`
+- **THEN** stdout contains the show-tables usage, the exit code is 0, and no pool is opened
+
+#### Scenario: Help topic
+- **WHEN** the user runs `rosql help query`
+- **THEN** stdout contains the query usage and does not contain `[common]`
+
+#### Scenario: Unknown command
+- **WHEN** the user runs `rosql drop-database --help`
+- **THEN** the exit code is 2

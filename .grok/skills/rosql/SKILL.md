@@ -24,6 +24,8 @@ Use the MCP tools when they are available. Otherwise use the `rosql` command. Do
 
 Pass `connection` / `--connection <id>` to pick a profile. Omit it to use the default profile from `~/.rosql/config.ini`.
 
+`rosql <command> --help` prints that command. `rosql help` also prints the config file.
+
 On Postgres, the `database` argument is a schema name. `show_create_table` requires `schema.table`.
 
 ## SELECT

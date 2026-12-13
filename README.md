@@ -17,6 +17,7 @@ terminal command.
 ```bash
 rosql-mcp   # starts the stdio MCP server
 rosql help
+rosql show-tables --help
 ```
 
 ### The one command

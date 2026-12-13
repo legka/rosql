@@ -5,6 +5,8 @@ import { formatConfigHelp } from "./profile-file.js";
 import { shutdown } from "./pool.js";
 import { handleCallTool } from "./tools.js";
 
+const CONNECTION_FLAG = "--connection, -c   Profile name. Omit it to use the default profile.";
+
 export const CLI_USAGE = `Usage: rosql <command> [arguments] [--connection <name>]
 
 Commands:
@@ -13,13 +15,55 @@ Commands:
   show-create-table <table>
   query <sql>
   encrypt-password   Read a password from stdin and print a password_encrypted value
-  help
+  help [command]     This page, or help for one command
 
 --connection, -c   Profile name. Omit it to use the default profile.
 --key-env <name>   For encrypt-password, environment variable holding the key. Default: ROSQL_KEY.
+--help, -h         Help for one command: rosql <command> --help
 
 ${formatConfigHelp()}
 `;
+
+const COMMAND_HELP: Record<string, string> = {
+  "show-databases": `Usage: rosql show-databases [--connection <name>]
+
+List databases on a MySQL connection, or schemas on a Postgres connection.
+
+${CONNECTION_FLAG}
+`,
+  "show-tables": `Usage: rosql show-tables <database> [--connection <name>]
+
+List tables in a MySQL database, or in a Postgres schema.
+
+${CONNECTION_FLAG}
+`,
+  "show-create-table": `Usage: rosql show-create-table <table> [--connection <name>]
+
+Show the CREATE TABLE statement for one table.
+MySQL accepts table or database.table. Postgres requires schema.table.
+
+${CONNECTION_FLAG}
+`,
+  query: `Usage: rosql query <sql> [--connection <name>]
+
+Run one read-only SELECT. Remaining words are joined into the SQL string.
+MySQL tables must be database.table. Postgres tables must be schema.table.
+
+${CONNECTION_FLAG}
+`,
+  "encrypt-password": `Usage: rosql encrypt-password [--key-env <name>]
+
+Read a password from stdin and print a password_encrypted value.
+The key is 32 bytes of standard base64 in the named variable. Default: ROSQL_KEY.
+
+--key-env <name>   Environment variable holding the key. Default: ROSQL_KEY.
+`,
+};
+
+/** True when encrypt-password must read stdin. Help does not. */
+export function cliReadsStdin(argv: string[]): boolean {
+  return argv[0] === "encrypt-password" && !argv.includes("--help") && !argv.includes("-h");
+}
 
 export interface CliResult {
   code: number;
@@ -83,9 +127,20 @@ export function parseCliArgs(argv: string[]): { ok: true; invocation: Invocation
 
   const command = positionals[0] ?? "";
   if (help || command === "help") {
-    return { ok: true, invocation: { help: true, command: "help", positionals: [], connection, keyEnv } };
+    const topic = command === "help" || command === "" ? positionals[1] : command;
+    return {
+      ok: true,
+      invocation: { help: true, command: topic && topic !== "help" ? topic : "help", positionals: [], connection, keyEnv },
+    };
   }
   return { ok: true, invocation: { help: false, command, positionals: positionals.slice(1), connection, keyEnv } };
+}
+
+function helpResult(command: string): CliResult {
+  if (command === "help") return { code: 0, stdout: CLI_USAGE, stderr: "" };
+  const text = COMMAND_HELP[command];
+  if (!text) return fail(`Unknown command ${command}`);
+  return { code: 0, stdout: text, stderr: "" };
 }
 
 function encryptPasswordCommand(invocation: Invocation, stdin: string): CliResult {
@@ -110,7 +165,7 @@ export async function executeCli(argv: string[], options?: { stdin?: string }): 
   const parsed = parseCliArgs(argv);
   if (parsed.ok === false) return parsed.result;
   const { invocation } = parsed;
-  if (invocation.help) return { code: 0, stdout: CLI_USAGE, stderr: "" };
+  if (invocation.help) return helpResult(invocation.command);
   if (invocation.keyEnv && invocation.command !== "encrypt-password") {
     return fail("--key-env is only valid with encrypt-password");
   }
@@ -167,7 +222,7 @@ function readStdin(): Promise<string> {
 async function main() {
   loadProjectEnv();
   const argv = process.argv.slice(2);
-  const stdin = argv[0] === "encrypt-password" ? await readStdin() : undefined;
+  const stdin = cliReadsStdin(argv) ? await readStdin() : undefined;
   const result = await executeCli(argv, { stdin });
   if (result.stdout) process.stdout.write(result.stdout);
   if (result.stderr) process.stderr.write(result.stderr);
