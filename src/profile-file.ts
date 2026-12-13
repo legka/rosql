@@ -35,18 +35,18 @@ export const CONFIG_FIELDS: ConfigField[] = [
   { key: "default_profile", scope: "common", defaultText: "the profile named default, otherwise the only profile", description: "Profile used when --connection is omitted" },
   { key: "title", scope: "profile", defaultText: "none", description: "Human-readable name" },
   { key: "description", scope: "profile", defaultText: "none", description: "Human-readable description" },
-  { key: "dialect", scope: "both", defaultText: "mysql", description: "mysql or postgres (postgresql is accepted)" },
-  { key: "host", scope: "both", defaultText: "localhost", description: "Database host" },
-  { key: "port", scope: "both", defaultText: "3306 for mysql, 5432 for postgres", description: "Database port" },
-  { key: "database", scope: "both", defaultText: "postgres on Postgres profiles", description: "Database name. MySQL profiles ignore it" },
-  { key: "user", scope: "both", defaultText: "none", description: "Login user" },
-  { key: "password", scope: "both", defaultText: "none", description: "Login password. Set only one password source" },
-  { key: "password_env", scope: "both", defaultText: "none", description: "Name of an environment variable that holds the password" },
-  { key: "password_base64", scope: "both", defaultText: "none", description: "Standard base64 of the UTF-8 password" },
-  { key: "password_encrypted", scope: "both", defaultText: "none", description: "v1: AES-256-GCM token from rosql encrypt-password" },
-  { key: "password_key_env", scope: "both", defaultText: "ROSQL_KEY", description: "Environment variable holding the base64 32-byte key for password_encrypted" },
-  { key: "ssl", scope: "both", defaultText: "false", description: "true enables TLS" },
-  { key: "ssl_ca", scope: "both", defaultText: "none", description: "CA certificate file. Required when ssl is true and verification is on" },
+  { key: "dialect", scope: "profile", defaultText: "mysql", description: "mysql or postgres (postgresql is accepted)" },
+  { key: "host", scope: "profile", defaultText: "localhost", description: "Database host" },
+  { key: "port", scope: "profile", defaultText: "3306 for mysql, 5432 for postgres", description: "Database port" },
+  { key: "database", scope: "profile", defaultText: "postgres on Postgres profiles", description: "Database name. MySQL profiles ignore it" },
+  { key: "user", scope: "profile", defaultText: "none", description: "Login user" },
+  { key: "password", scope: "profile", defaultText: "none", description: "Login password. Set only one password source" },
+  { key: "password_env", scope: "profile", defaultText: "none", description: "Name of an environment variable that holds the password" },
+  { key: "password_base64", scope: "profile", defaultText: "none", description: "Standard base64 of the UTF-8 password" },
+  { key: "password_encrypted", scope: "profile", defaultText: "none", description: "v1: AES-256-GCM token from rosql encrypt-password" },
+  { key: "password_key_env", scope: "profile", defaultText: "ROSQL_KEY", description: "Environment variable holding the base64 32-byte key for password_encrypted" },
+  { key: "ssl", scope: "profile", defaultText: "false", description: "true enables TLS" },
+  { key: "ssl_ca", scope: "profile", defaultText: "none", description: "CA certificate file. Required when ssl is true and verification is on" },
   { key: "ssl_reject_unauthorized", scope: "both", defaultText: "true", description: "false skips server certificate verification" },
   { key: "connection_limit", scope: "both", defaultText: "3", description: "Max connections in the pool, capped at 100" },
   { key: "idle_timeout_ms", scope: "both", defaultText: "300000", description: "Close an idle pool after this many milliseconds, minimum 10000, capped at 86400000" },
@@ -242,12 +242,6 @@ export function profilesFromIni(text: string, env: Record<string, string | undef
 
   const built = profiles.map((section) => {
     const bag: Record<string, string | undefined> = { ...commonValues, ...section.values };
-    const profileSetsPassword = PASSWORD_SOURCES.some((key) => section.values[key] !== undefined);
-    if (profileSetsPassword) {
-      for (const key of PASSWORD_SOURCES) {
-        if (section.values[key] === undefined) delete bag[key];
-      }
-    }
     return profileFromBag(section.name, bag, env);
   });
 
@@ -299,9 +293,9 @@ export function formatConfigHelp(): string {
     "Set MYSQL_CONFIG to use a different path.",
     "When this file is absent, MYSQL_* environment variables are used.",
     "",
-    "[common] is reserved. Its keys are defaults for every profile.",
+    "[common] is reserved. It holds default_profile and shared defaults.",
     "Every other section is a profile. The section name is the connection id.",
-    "A profile replaces only the keys it sets.",
+    "Connection settings belong on the profile. A profile replaces only the shared keys it sets.",
     "Omit --connection to use default_profile.",
     "",
     "Example:",

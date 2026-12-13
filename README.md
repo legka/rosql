@@ -132,7 +132,7 @@ overwrites the symlink and package directory. To uninstall:
 
 ## Configuration
 
-Profiles live in `~/.rosql/config.ini`. `[common]` holds defaults. Every other section is a profile: its name is the connection id, and `title` and `description` are display text. A profile replaces only the keys it sets. `rosql help` prints the layout and every parameter.
+Profiles live in `~/.rosql/config.ini`. `[common]` holds `default_profile` and shared limits. Connection settings, including host, user, password, and TLS, belong on the profile. A profile replaces only the shared keys it sets. `rosql help` prints the layout and every parameter.
 
 ```ini
 [common]

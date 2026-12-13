@@ -34,6 +34,6 @@ The result is JSON: `{ rows, meta }`. `meta.truncated` means the rows are incomp
 
 ## Config
 
-Profiles live in `~/.rosql/config.ini`. `[common]` holds defaults. Every other section is a profile: the section name is the connection id, and `title` and `description` are display text. `rosql help` lists every parameter.
+Profiles live in `~/.rosql/config.ini`. `[common]` holds `default_profile` and shared limits. Connection settings (`dialect`, `host`, `port`, `database`, `user`, password sources, `password_key_env`, `ssl`, `ssl_ca`) belong only on a profile, along with `title` and `description`. `rosql help` lists every parameter and its scope.
 
 A password is one of `password`, `password_env`, `password_base64`, or `password_encrypted`. Do not invent a password or print one. To produce an encrypted value, the operator runs `rosql encrypt-password` with the password on stdin and the key in `ROSQL_KEY`.

@@ -18,7 +18,7 @@ When `MYSQL_CONFIG` is set, the server SHALL read that file. Otherwise it SHALL 
 - **THEN** profiles are loaded from the old file and stderr warns to move the directory to `~/.rosql`
 
 ### Requirement: Common defaults and profiles
-`[common]` SHALL be the only reserved section and SHALL supply defaults. Every other section SHALL be a profile whose id is the section name. A profile SHALL replace only the keys it sets. `title` and `description` SHALL be profile fields. `default_profile` SHALL name the profile used when a call omits `connection`.
+`[common]` SHALL be the only reserved section and SHALL supply defaults for shared settings. Every other section SHALL be a profile whose id is the section name. A profile SHALL replace only the shared keys it sets. `title`, `description`, `dialect`, `host`, `port`, `database`, `user`, `password`, `password_env`, `password_base64`, `password_encrypted`, `password_key_env`, `ssl`, and `ssl_ca` SHALL be profile fields. Setting one of them in `[common]` SHALL fail configuration. `default_profile` SHALL name the profile used when a call omits `connection`.
 
 #### Scenario: Shared limit overridden by one profile
 - **WHEN** `[common]` sets `max_rows` to 1000 and `[pg1]` sets `max_rows` to 100
@@ -37,6 +37,10 @@ When `MYSQL_CONFIG` is set, the server SHALL read that file. Otherwise it SHALL 
 - **WHEN** `[common]` sets `default_profile` to `local` and a call omits `connection`
 - **THEN** the call uses the `local` profile
 
+#### Scenario: Connection setting is not shared
+- **WHEN** `[common]` sets `host`
+- **THEN** loading the file fails and no pool is opened
+
 ### Requirement: Fallback to environment variables
 When `MYSQL_CONFIG` is unset and none of `~/.rosql/config.ini`, `~/.mysql-mcp-server/config.ini`, or `~/.mysql-schema-mcp-server/config.ini` exist, profiles SHALL still be loaded from the `MYSQL_*` variables.
 
@@ -52,7 +56,7 @@ When `MYSQL_CONFIG` is unset and none of `~/.rosql/config.ini`, `~/.mysql-mcp-se
 - **THEN** stdout contains `[common]`, `title`, `max_rows`, and `~/.rosql`
 
 ### Requirement: Base64 password
-`password_base64` SHALL be accepted in `[common]` and in a profile. Its value SHALL be standard base64, and the decoded bytes SHALL be a UTF-8 password. A profile SHALL set at most one of `password`, `password_env`, and `password_base64`. Invalid base64 or non-UTF-8 bytes SHALL fail configuration and SHALL NOT open a pool. `rosql help` SHALL list `password_base64`.
+`password_base64` SHALL be accepted on a profile and SHALL NOT be accepted in `[common]`. Its value SHALL be standard base64, and the decoded bytes SHALL be a UTF-8 password. A profile SHALL set at most one of `password`, `password_env`, and `password_base64`. Invalid base64 or non-UTF-8 bytes SHALL fail configuration and SHALL NOT open a pool. `rosql help` SHALL list `password_base64`.
 
 #### Scenario: Decoded password is used
 - **WHEN** a profile sets `password_base64` to the base64 encoding of `secret`
@@ -67,7 +71,7 @@ When `MYSQL_CONFIG` is unset and none of `~/.rosql/config.ini`, `~/.mysql-mcp-se
 - **THEN** loading the file fails and no pool is opened
 
 ### Requirement: Encrypted password
-`password_encrypted` SHALL be accepted in `[common]` and in a profile. The value SHALL be `v1:` followed by standard base64 of a 12-byte nonce, AES-256-GCM ciphertext, and a 16-byte tag. The key SHALL be 32 bytes of standard base64 from the environment variable named by `password_key_env`, or from `ROSQL_KEY` when `password_key_env` is omitted. A failed decryption SHALL fail configuration and SHALL NOT open a pool.
+`password_encrypted` SHALL be accepted on a profile and SHALL NOT be accepted in `[common]`. The value SHALL be `v1:` followed by standard base64 of a 12-byte nonce, AES-256-GCM ciphertext, and a 16-byte tag. The key SHALL be 32 bytes of standard base64 from the environment variable named by `password_key_env`, or from `ROSQL_KEY` when `password_key_env` is omitted. A failed decryption SHALL fail configuration and SHALL NOT open a pool.
 
 #### Scenario: Round trip
 - **WHEN** a password is encrypted with a 32-byte key and stored as `password_encrypted`

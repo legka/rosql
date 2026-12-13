@@ -10,7 +10,6 @@ const file = `
 default_profile = local
 max_rows = 1000
 timeout_ms = 30000
-ssl = false
 
 [local]
 title = Local MySQL
@@ -71,6 +70,14 @@ describe("profilesFromIni", () => {
     expect(() => profilesFromIni("[local]\nfoo = 1\n")).toThrow('Unknown setting "foo"');
   });
 
+  it("rejects connection settings in common", () => {
+    for (const key of ["host", "user", "password", "password_env", "ssl", "ssl_ca", "dialect"]) {
+      expect(() => profilesFromIni(`[common]\n${key} = x\n\n[local]\nhost = h\n`)).toThrow(
+        `Unknown setting "${key}" in [common]`
+      );
+    }
+  });
+
   it("rejects setting more than one password source", () => {
     expect(() => profilesFromIni("[local]\npassword = a\npassword_env = B\n")).toThrow(
       "Set only one of password, password_env, password_base64, and password_encrypted"
@@ -127,6 +134,10 @@ describe("formatConfigHelp", () => {
     expect(help).toContain("password_base64");
     expect(help).toContain("password_encrypted");
     expect(help).toContain("~/.rosql/config.ini");
+    expect(help).toMatch(/^ {2}host +profile /m);
+    expect(help).toMatch(/^ {2}password_encrypted +profile /m);
+    expect(help).toMatch(/^ {2}ssl_ca +profile /m);
+    expect(help).toMatch(/^ {2}max_rows +both /m);
   });
 });
 
@@ -150,12 +161,11 @@ describe("password_encrypted", () => {
     })).toThrow("password_encrypted could not be decrypted");
   });
 
-  it("lets a profile password replace an inherited encrypted password", () => {
+  it("rejects password_encrypted in common", () => {
     const token = encryptPassword("secret", key);
-    const profile = profilesFromIni(
+    expect(() => profilesFromIni(
       "[common]\npassword_encrypted = " + token + "\n\n[local]\npassword = plain\n",
       { [PASSWORD_KEY_ENV]: keyB64 }
-    ).profiles[0];
-    expect(profile.password).toBe("plain");
+    )).toThrow('Unknown setting "password_encrypted" in [common]');
   });
 });
