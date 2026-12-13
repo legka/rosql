@@ -1,7 +1,7 @@
 import fs from "fs";
 import os from "os";
 import path from "path";
-import { chooseConfigFile, CONFIG_DIR, configHome, noteRetiredOverrides } from "./env.js";
+import { chooseConfigFile, CONFIG_DIR, configHome, logVerbose, noteRetiredOverrides } from "./env.js";
 import { decryptPassword, keyFromEnv, PASSWORD_KEY_ENV, PasswordCryptoError } from "./password-crypto.js";
 import {
   ConnectionConfigError,
@@ -294,6 +294,7 @@ export function loadRuntimeConfig(
 ): RuntimeConfig {
   const file = resolveConfigFile(env, locations.cwd ?? process.cwd(), locations.home ?? os.homedir());
   if (!file) throw new ConnectionConfigError(MISSING_CONFIG_FILE);
+  logVerbose(`config file: ${file}`);
   return profilesFromIni(fs.readFileSync(file, "utf8"), env);
 }
 

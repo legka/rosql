@@ -66,6 +66,17 @@ A successful tool result SHALL be written to stdout and the process SHALL exit 0
 - **WHEN** the user runs `rosql profiles extra`
 - **THEN** the exit code is 2
 
+### Requirement: Verbose logging
+Verbose logging SHALL be off unless `ROSQL_VERBOSE` is `1` or `true`, or the CLI is passed `--verbose` or `-v`. When on, the process SHALL write to stderr the config file path when the file is loaded, the profile name, dialect, and host when a call uses a profile, and a line when a pool opens or closes. It SHALL NOT write those lines to stdout and SHALL NOT include a password.
+
+#### Scenario: Quiet by default
+- **WHEN** `ROSQL_VERBOSE` is unset and a tool call opens a pool
+- **THEN** stderr has no `rosql:` line
+
+#### Scenario: Verbose names the file and the profile
+- **WHEN** `ROSQL_VERBOSE` is `1` and a call uses a profile
+- **THEN** stderr contains the config file path, the profile name, and the host, and does not contain the password
+
 ### Requirement: Command help
 `rosql <command> --help`, `rosql <command> -h`, and `rosql help <command>` SHALL print that command's usage on stdout and exit 0. They SHALL NOT open a pool, SHALL NOT require the command's arguments, and SHALL NOT print the config catalog. `rosql help` and `rosql --help` SHALL still print the full usage, including the config section. An unknown command with `--help` SHALL exit 2. `rosql encrypt-password --help` SHALL NOT read a password from stdin.
 

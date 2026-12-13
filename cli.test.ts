@@ -71,6 +71,21 @@ describe("rosql", () => {
     fs.rmSync(dir, { recursive: true, force: true });
   });
 
+  it("logs the config file when --verbose is set and not the password", async () => {
+    const err = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const result = await executeCli(["profiles", "--verbose"]);
+      expect(result.code).toBe(0);
+      expect(result.stdout).not.toContain("testpass");
+      const lines = err.mock.calls.map((call) => String(call[0]));
+      expect(lines.some((line) => line.startsWith("rosql: config file:"))).toBe(true);
+      expect(lines.join("\n")).not.toContain("testpass");
+      expect(createPool).not.toHaveBeenCalled();
+    } finally {
+      delete process.env.ROSQL_VERBOSE;
+    }
+  });
+
   it("exits 2 when profiles has an argument", async () => {
     const result = await executeCli(["profiles", "extra"]);
     expect(result.code).toBe(2);

@@ -249,6 +249,30 @@ describe("pool lifecycle with fake timers", () => {
     expect(mod.getPoolStatus().generation).toBe(gen + 1); // reuse — no extra increment
   });
 
+  it("logs the config file, profile, and pool open or close only when verbose", async () => {
+    vi.resetModules();
+    const file = useConfig(BASIC_PROFILE);
+    const err = vi.spyOn(console, "error").mockImplementation(() => {});
+    const quiet = await import("./src/pool.js");
+    quiet.getPool();
+    expect(err.mock.calls.some((call) => String(call[0]).startsWith("rosql:"))).toBe(false);
+
+    vi.resetModules();
+    vi.stubEnv("ROSQL_VERBOSE", "1");
+    err.mockClear();
+    const mod = await import("./src/pool.js");
+    mod.getPool();
+    mod.getPool();
+    vi.advanceTimersByTime(30_001);
+    await vi.runAllTimersAsync();
+    const lines = err.mock.calls.map((call) => String(call[0]));
+    expect(lines.filter((line) => line.startsWith("rosql: config file:"))).toEqual([`rosql: config file: ${file}`]);
+    expect(lines.filter((line) => line === "rosql: pool open: default")).toEqual(["rosql: pool open: default"]);
+    expect(lines.filter((line) => line.startsWith("rosql: profile:"))).toHaveLength(2);
+    expect(lines).toContain("rosql: pool close: default");
+    expect(lines.join("\n")).not.toContain("testpass");
+  });
+
   it("keeps using the parsed config after the file is removed", async () => {
     vi.resetModules();
     const file = useConfig(BASIC_PROFILE);

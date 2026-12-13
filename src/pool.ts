@@ -6,6 +6,7 @@ import {
   type ConnectionProfile,
   type QueryConfig,
 } from "./config.js";
+import { logVerbose } from "./env.js";
 import { loadRuntimeConfig, type RuntimeConfig } from "./profile-file.js";
 
 export interface DbConnection {
@@ -118,6 +119,7 @@ export function scheduleIdleClose(name = "default") {
     const old = slot.pool;
     slot.pool = null;
     if (old) {
+      logVerbose(`pool close: ${name}`);
       old.end().catch((e) => {
         console.error("pool.end() failed:", e instanceof Error ? e.message : String(e));
       });
@@ -164,7 +166,9 @@ export function getPool(name?: string): DbPool {
     throw new UnknownConnectionError(name ?? key, profiles.map((item) => item.name));
   }
   const slot = getSlot(key);
+  logVerbose(`profile: ${profile.name} dialect=${profile.dialect} host=${profile.host}`);
   if (!slot.pool) {
+    logVerbose(`pool open: ${profile.name}`);
     slot.pool = openPool(profile);
     slot.generation++;
   }
@@ -176,9 +180,10 @@ export async function shutdown() {
   if (shuttingDown) return;
   shuttingDown = true;
   const endings: Promise<unknown>[] = [];
-  for (const slot of slots.values()) {
+  for (const [name, slot] of slots) {
     if (slot.idleTimer) clearTimeout(slot.idleTimer);
     if (slot.pool) {
+      logVerbose(`pool close: ${name}`);
       const pool = slot.pool;
       slot.pool = null;
       endings.push(pool.end().catch(() => {}));

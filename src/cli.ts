@@ -24,6 +24,7 @@ Commands:
 --key-env <name>   For encrypt-password, environment variable holding the key. Default: ROSQL_KEY.
 --help, -h         Help for one command: rosql <command> --help
 --version, -V      Print the rosql version
+--verbose, -v      Log the config file, profile, and pool open or close on stderr
 
 ${formatConfigHelp()}
 `;
@@ -104,6 +105,7 @@ interface Invocation {
   positionals: string[];
   connection?: string;
   keyEnv?: string;
+  verbose: boolean;
 }
 
 function fail(message: string): CliResult {
@@ -116,6 +118,7 @@ export function parseCliArgs(argv: string[]): { ok: true; invocation: Invocation
   let keyEnv: string | undefined;
   let help = false;
   let version = false;
+  let verbose = false;
 
   for (let i = 0; i < argv.length; i++) {
     const token = argv[i];
@@ -125,6 +128,10 @@ export function parseCliArgs(argv: string[]): { ok: true; invocation: Invocation
     }
     if (token === "--version" || token === "-V") {
       version = true;
+      continue;
+    }
+    if (token === "--verbose" || token === "-v") {
+      verbose = true;
       continue;
     }
     if (token === "--connection" || token === "-c") {
@@ -162,19 +169,19 @@ export function parseCliArgs(argv: string[]): { ok: true; invocation: Invocation
     const topic = command === "help" || command === "" ? positionals[1] : command;
     return {
       ok: true,
-      invocation: { help: true, command: topic && topic !== "help" ? topic : "help", positionals: [], connection, keyEnv },
+      invocation: { help: true, command: topic && topic !== "help" ? topic : "help", positionals: [], connection, keyEnv, verbose },
     };
   }
   if (command === "profiles") {
     if (positionals.length > 1) return { ok: false, result: fail("profiles takes no arguments") };
-    return { ok: true, invocation: { help: false, command: "profiles", positionals: [], connection, keyEnv } };
+    return { ok: true, invocation: { help: false, command: "profiles", positionals: [], connection, keyEnv, verbose } };
   }
   if (version || command === "version") {
     const extra = positionals.filter((word) => word !== "version");
     if (extra.length > 0) return { ok: false, result: fail("version takes no arguments") };
-    return { ok: true, invocation: { help: false, command: "version", positionals: [], connection, keyEnv } };
+    return { ok: true, invocation: { help: false, command: "version", positionals: [], connection, keyEnv, verbose } };
   }
-  return { ok: true, invocation: { help: false, command, positionals: positionals.slice(1), connection, keyEnv } };
+  return { ok: true, invocation: { help: false, command, positionals: positionals.slice(1), connection, keyEnv, verbose } };
 }
 
 function helpResult(command: string): CliResult {
@@ -230,6 +237,7 @@ export async function executeCli(argv: string[], options?: { stdin?: string }): 
   const parsed = parseCliArgs(argv);
   if (parsed.ok === false) return parsed.result;
   const { invocation } = parsed;
+  if (invocation.verbose) process.env.ROSQL_VERBOSE = "1";
   if (invocation.help) return helpResult(invocation.command);
   if (invocation.keyEnv && invocation.command !== "encrypt-password") {
     return fail("--key-env is only valid with encrypt-password");

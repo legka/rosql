@@ -49,6 +49,15 @@ export function noteRetiredOverrides(env: Record<string, string | undefined>) {
  * Otherwise the file is `.env` beside the resolved config file.
  * Quiet so a status line never lands on stdout.
  */
+export function verboseEnabled(env: Record<string, string | undefined> = process.env): boolean {
+  return env.ROSQL_VERBOSE === "1" || env.ROSQL_VERBOSE === "true";
+}
+
+/** Operational detail on stderr. Off unless ROSQL_VERBOSE is 1 or true. */
+export function logVerbose(message: string): void {
+  if (verboseEnabled()) console.error(`rosql: ${message}`);
+}
+
 export function loadProjectEnv(configFile?: string): void {
   noteRetiredOverrides(process.env);
   const envFile = process.env.ROSQL_ENV || (configFile ? path.join(path.dirname(configFile), ".env") : undefined);
