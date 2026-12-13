@@ -252,6 +252,16 @@ describe("pool lifecycle with fake timers", () => {
     expect(mod.getPoolStatus().generation).toBe(gen + 1); // reuse — no extra increment
   });
 
+  it("keeps using the parsed config after the file is removed", async () => {
+    vi.resetModules();
+    const file = useConfig(BASIC_PROFILE);
+    const mod = await import("./src/pool.js");
+    mod.getPool();
+    fs.rmSync(file);
+    expect(() => mod.getPool()).not.toThrow();
+    expect(mod.getPoolStatus().active).toBe(true);
+  });
+
   it("getPool returns the same pool and calls createPool once", async () => {
     vi.resetModules();
     const createPoolSpy = vi.fn().mockReturnValue({

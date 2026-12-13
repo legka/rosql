@@ -6,7 +6,7 @@ import {
   type ConnectionProfile,
   type QueryConfig,
 } from "./config.js";
-import { loadRuntimeConfig } from "./profile-file.js";
+import { loadRuntimeConfig, type RuntimeConfig } from "./profile-file.js";
 
 export interface DbConnection {
   query(sql: string | { sql: string; timeout?: number }): Promise<[any[], any[] | undefined]>;
@@ -95,9 +95,17 @@ function idleTimeoutFor(profile: ConnectionProfile): number {
   return Math.min(profile.idleTimeoutMs, IDLE_MAX);
 }
 
+/** Parsed once per process. A later edit of the file does not affect an open pool. */
+let runtimeCache: RuntimeConfig | undefined;
+
+function runtimeConfig(): RuntimeConfig {
+  if (!runtimeCache) runtimeCache = loadRuntimeConfig();
+  return runtimeCache;
+}
+
 /** Resets the idle-close timer for one profile. No-arg calls target `default`. */
 export function scheduleIdleClose(name = "default") {
-  const runtime = loadRuntimeConfig();
+  const runtime = runtimeConfig();
   const profile = runtime.profiles.find((item) => item.name === name);
   if (!profile) throw new UnknownConnectionError(name, runtime.profiles.map((item) => item.name));
   const timeout = idleTimeoutFor(profile);
@@ -147,7 +155,7 @@ function openPool(profile: ConnectionProfile): DbPool {
 
 export function getPool(name?: string): DbPool {
   if (shuttingDown) throw new Error("Server is shutting down");
-  const runtime = loadRuntimeConfig();
+  const runtime = runtimeConfig();
   const key = (name === undefined ? runtime.defaultName : name).toLowerCase();
   const profiles = runtime.profiles;
   const profile = profiles.find((item) => item.name === key);

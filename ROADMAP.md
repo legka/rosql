@@ -12,7 +12,7 @@ Each step is its own branch, stacked on the previous one. Steps 2–9 go through
 - [x] **8. Renaming.** The MCP binary is `rosql-mcp` and the CLI is `rosql`. The config directory is `~/.rosql`. `~/.mysql-mcp-server` and `~/.mysql-schema-mcp-server` still load, with a warning. The GitHub repository URL is unchanged. Branch `feat/rename-rosql`.
 - [x] **9. Remove `MYSQL_*` profile support.** Profiles come only from the config file. `MYSQL_HOST`, `MYSQL_CONNECTIONS`, and `MYSQL_<NAME>_*` no longer describe a database. `password_env` may still name an environment variable for a secret. `ROSQL_CONFIG`, `MYSQL_CONFIG`, and `MYSQL_ENV` stay, because they point at files.
 - [x] **10. Load dotenv beside the config file.** The default file is `.env` in the resolved config file's directory. `ROSQL_ENV` overrides that path. `MYSQL_CONFIG` and `MYSQL_ENV` are retired.
-- [ ] **11. Read the config once per process.** `getPool` and the idle timer re-parse the file and decrypt passwords on every call.
+- [x] **11. Read the config once per process.** `getPool` and the idle timer share one parse. A later edit of the file does not affect an open pool.
 - [x] **12. Isolate the integration CLI.** The CLI process in `npm run test:integration` receives `ROSQL_CONFIG` and `NODE_ENV=test`, so a repo `./.rosql/config.ini` cannot replace the Docker fixture.
 - [ ] **13. Check the release tag.** The release workflow should fail when the `v*` tag does not match `src/version.ts`.
 - [ ] **14. Quote Postgres catalog names.** `show_tables` and `show_create_table` should quote identifiers the way the MySQL path uses `escapeId`.
@@ -20,3 +20,4 @@ Each step is its own branch, stacked on the previous one. Steps 2–9 go through
 - [ ] **16. Collapse the query-limit parsers.** The six parsers in `src/config.ts` share one clamp with different defaults.
 - [ ] **17. List profiles.** `rosql profiles` prints name, title, dialect, and host, and does not print a password.
 - [ ] **18. Document encrypt-password.** Explain how to create `ROSQL_KEY`, how to run `encrypt-password`, and where the token goes. Generating a key when `ROSQL_KEY` is missing is undecided.
+- [ ] **19. Verbose logging.** A verbose mode writes operational detail to stderr: which config file was loaded, which profile a call used, and pool open or close. It stays off by default so MCP stdout stays clean.
