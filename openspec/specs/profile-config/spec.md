@@ -53,12 +53,12 @@ When `ROSQL_CONFIG` is set, the server SHALL read that file. When it is unset an
 - **WHEN** `[common]` sets `host`
 - **THEN** loading the file fails and no pool is opened
 
-### Requirement: Fallback to environment variables
-When `ROSQL_CONFIG` and `MYSQL_CONFIG` are unset and none of `./.rosql/config.ini`, `~/.rosql/config.ini`, `~/.mysql-mcp-server/config.ini`, or `~/.mysql-schema-mcp-server/config.ini` exist, profiles SHALL still be loaded from the `MYSQL_*` variables.
+### Requirement: Config file is required
+When `ROSQL_CONFIG` and `MYSQL_CONFIG` are unset and none of `./.rosql/config.ini`, `~/.rosql/config.ini`, `~/.mysql-mcp-server/config.ini`, or `~/.mysql-schema-mcp-server/config.ini` exist, loading profiles SHALL fail and SHALL NOT open a pool. `MYSQL_HOST`, `MYSQL_CONNECTIONS`, and `MYSQL_<NAME>_*` SHALL NOT describe a database. `password_env` MAY still name an environment variable that holds a password.
 
 #### Scenario: No config file
-- **WHEN** no profile file is present and `MYSQL_HOST` is set
-- **THEN** the default profile uses that host
+- **WHEN** no profile file is present
+- **THEN** loading fails and no pool is opened
 
 ### Requirement: Help lists the config
 `rosql help` SHALL print a config section that shows the `[common]` and profile structure and every accepted parameter, including where the parameter may appear and its default.

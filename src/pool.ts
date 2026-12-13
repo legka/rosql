@@ -1,10 +1,7 @@
-import fs from "fs";
 import mysql from "mysql2/promise";
 import pg from "pg";
 import {
   IDLE_MAX,
-  mysqlVar,
-  parseIdleTimeout,
   UnknownConnectionError,
   type ConnectionProfile,
   type QueryConfig,
@@ -24,10 +21,6 @@ export interface DbPool {
   getConnection(): Promise<DbConnection>;
   end(): Promise<void>;
 }
-
-const sslCaCache = new Map<string, Buffer>();
-
-type Env = Record<string, string | undefined>;
 
 type Slot = {
   pool: DbPool | null;
@@ -98,38 +91,15 @@ export function getPoolStatus(name = "default"): { active: boolean; generation: 
   return { active: slot.pool !== null, generation: slot.generation };
 }
 
-export function buildSslConfig(env: Env = process.env, prefix = ""): object | undefined {
-  const sslKey = mysqlVar(prefix, "SSL");
-  if (env[sslKey] !== "true") return undefined;
-  const caKey = mysqlVar(prefix, "SSL_CA");
-  const rejectKey = mysqlVar(prefix, "SSL_REJECT_UNAUTHORIZED");
-  const caPath = env[caKey];
-  const rejectUnauthorized = env[rejectKey] !== "false";
-  if (!caPath && rejectUnauthorized) {
-    throw new Error(
-      `${sslKey}=true requires ${caKey} when certificate verification is enabled; set ${rejectKey}=false to disable verification`
-    );
-  }
-  let ca: Buffer | undefined;
-  if (caPath) {
-    let cached = sslCaCache.get(caPath);
-    if (!cached) {
-      cached = fs.readFileSync(caPath);
-      sslCaCache.set(caPath, cached);
-    }
-    ca = cached;
-  }
-  return { ca, rejectUnauthorized };
-}
-
-function idleTimeoutFor(profile: ConnectionProfile | undefined): number {
-  const raw = profile?.idleTimeoutMs ?? parseIdleTimeout(process.env.MYSQL_IDLE_TIMEOUT_MS);
-  return Math.min(raw, IDLE_MAX);
+function idleTimeoutFor(profile: ConnectionProfile): number {
+  return Math.min(profile.idleTimeoutMs, IDLE_MAX);
 }
 
 /** Resets the idle-close timer for one profile. No-arg calls target `default`. */
 export function scheduleIdleClose(name = "default") {
-  const profile = loadRuntimeConfig().profiles.find((item) => item.name === name);
+  const runtime = loadRuntimeConfig();
+  const profile = runtime.profiles.find((item) => item.name === name);
+  if (!profile) throw new UnknownConnectionError(name, runtime.profiles.map((item) => item.name));
   const timeout = idleTimeoutFor(profile);
   const slot = getSlot(name);
   if (slot.idleTimer) clearTimeout(slot.idleTimer);
@@ -151,7 +121,7 @@ export function scheduleIdleClose(name = "default") {
  * No-arg calls return the `default` profile. The name is matched case-insensitively.
  */
 function openPool(profile: ConnectionProfile): DbPool {
-  const ssl = profile.sslSource === "resolved" ? profile.resolvedSsl : buildSslConfig(process.env, profile.prefix);
+  const ssl = profile.resolvedSsl;
   if (profile.dialect === "postgres") {
     return wrapPg(new pg.Pool({
       host: profile.host,

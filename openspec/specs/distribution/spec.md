@@ -56,7 +56,7 @@ The build SHALL produce `dist/cli.cjs` as well as `dist/server.cjs`. Each file S
 - **THEN** the failure is a connection error from the MySQL driver, not a missing module
 
 #### Scenario: Copied CLI reaches Postgres
-- **WHEN** the copied CLI runs `show-databases` with `MYSQL_DIALECT=postgres` against a closed Postgres port
+- **WHEN** the copied CLI runs `show-databases` with a Postgres profile against a closed Postgres port
 - **THEN** the failure is a connection error from the Postgres driver, not a missing module
 
 #### Scenario: Both files are directly executable

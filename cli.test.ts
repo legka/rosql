@@ -13,12 +13,9 @@ describe("rosql", () => {
     vi.resetModules();
     vi.stubEnv("NODE_ENV", "test");
     vi.stubEnv("MYSQL_ENV", "/tmp/does-not-exist-cli.env");
-    vi.stubEnv("MYSQL_HOST", "default-host");
-    vi.stubEnv("MYSQL_USER", "testuser");
-    vi.stubEnv("MYSQL_PASSWORD", "testpass");
-    vi.stubEnv("MYSQL_CONNECTIONS", "db1");
-    vi.stubEnv("MYSQL_DB1_HOST", "db1-host");
-    vi.stubEnv("MYSQL_DB1_USER", "db1user");
+    const file = path.join(os.tmpdir(), `rosql-cli-${process.pid}.ini`);
+    fs.writeFileSync(file, `[common]\ndefault_profile = default\n\n[default]\nhost = default-host\nuser = testuser\npassword = testpass\n\n[db1]\nhost = db1-host\nuser = db1user\n`);
+    vi.stubEnv("ROSQL_CONFIG", file);
     createPool = vi.fn().mockImplementation((config: { host?: string }) => ({
       query: vi.fn().mockResolvedValue([[{ Database: config.host }], []]),
       end: vi.fn().mockResolvedValue(undefined),
@@ -151,7 +148,7 @@ describe("rosql", () => {
   it("uses default_profile from the config file", async () => {
     const file = path.join(os.tmpdir(), `mcp-config-${process.pid}.ini`);
     fs.writeFileSync(file, "[common]\ndefault_profile = pg1\n\n[pg1]\nhost = file-host\nuser = file-user\n");
-    vi.stubEnv("MYSQL_CONFIG", file);
+    vi.stubEnv("ROSQL_CONFIG", file);
     try {
       const result = await executeCli(["show-databases"]);
       expect(result.code).toBe(0);
@@ -164,7 +161,7 @@ describe("rosql", () => {
   it("rejects connection common because that section is not a profile", async () => {
     const file = path.join(os.tmpdir(), `mcp-config-common-${process.pid}.ini`);
     fs.writeFileSync(file, "[common]\ndefault_profile = pg1\n\n[pg1]\nhost = file-host\n");
-    vi.stubEnv("MYSQL_CONFIG", file);
+    vi.stubEnv("ROSQL_CONFIG", file);
     try {
       const result = await executeCli(["show-databases", "--connection", "common"]);
       expect(result.code).toBe(1);

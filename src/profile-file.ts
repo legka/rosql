@@ -5,8 +5,6 @@ import { chooseConfigFile, CONFIG_DIR, configHome } from "./env.js";
 import { decryptPassword, keyFromEnv, PASSWORD_KEY_ENV, PasswordCryptoError } from "./password-crypto.js";
 import {
   ConnectionConfigError,
-  getQueryConfig,
-  loadConnectionProfiles,
   parseConnectionLimit,
   parseDialect,
   parseIdleTimeout,
@@ -215,7 +213,6 @@ function profileFromBag(name: string, bag: Record<string, string | undefined>, e
     title: bag.title,
     description: bag.description,
     dialect,
-    prefix: "",
     host: bag.host || "localhost",
     port: parsePort(bag.port, dialect),
     database: dialect === "postgres" ? database || "postgres" : database,
@@ -224,7 +221,6 @@ function profileFromBag(name: string, bag: Record<string, string | undefined>, e
     connectionLimit: parseConnectionLimit(bag.connection_limit),
     idleTimeoutMs: parseIdleTimeout(bag.idle_timeout_ms),
     query: queryFrom(bag),
-    sslSource: "resolved",
     resolvedSsl: sslFrom(bag),
   };
 }
@@ -288,23 +284,23 @@ export function resolveConfigFile(
   return chosen?.file;
 }
 
-/** The profile file when one is selected, otherwise the MYSQL_* profiles. */
+export const MISSING_CONFIG_FILE = "No config file found. Add ./.rosql/config.ini or ~/.rosql/config.ini, or set ROSQL_CONFIG.";
+
+/** Profiles from the config file. A missing file is an error. */
 export function loadRuntimeConfig(
   env: Record<string, string | undefined> = process.env,
   locations: { cwd?: string; home?: string } = {},
 ): RuntimeConfig {
   const file = resolveConfigFile(env, locations.cwd ?? process.cwd(), locations.home ?? os.homedir());
-  if (!file) {
-    return { profiles: loadConnectionProfiles(env), defaultName: "default" };
-  }
+  if (!file) throw new ConnectionConfigError(MISSING_CONFIG_FILE);
   return profilesFromIni(fs.readFileSync(file, "utf8"), env);
 }
 
 export function formatConfigHelp(): string {
   const lines = [
+    "A config file is required.",
     "Config file: ./.rosql/config.ini when present, otherwise ~/.rosql/config.ini",
     "Set ROSQL_CONFIG or MYSQL_CONFIG to use a different path. ROSQL_CONFIG wins.",
-    "When no file is present, MYSQL_* environment variables are used.",
     "",
     "[common] is reserved. It holds default_profile and shared defaults.",
     "Every other section is a profile. The section name is the connection id.",

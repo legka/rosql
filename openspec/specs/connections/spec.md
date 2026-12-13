@@ -2,27 +2,23 @@
 
 ## Purpose
 
-Lets one server process hold several MySQL profiles and choose which profile a tool call uses, while a call that names no profile keeps using today's single `MYSQL_*` setup.
+Lets one server process hold several profiles from the config file and choose which profile a tool call uses.
 
 ## Requirements
 
 ### Requirement: Default profile
-The server SHALL always provide a profile named `default`, read from the unprefixed `MYSQL_HOST`, `MYSQL_PORT`, `MYSQL_USER`, `MYSQL_PASSWORD`, `MYSQL_SSL`, `MYSQL_SSL_CA`, `MYSQL_SSL_REJECT_UNAUTHORIZED`, `MYSQL_CONNECTION_LIMIT`, and `MYSQL_IDLE_TIMEOUT_MS` variables, with the same defaults those variables have today.
+When a tool call omits `connection`, the server SHALL use the profile selected by `default_profile`, a section named `default`, or the only profile in the config file.
 
-#### Scenario: Unprefixed settings are the default profile
-- **WHEN** `MYSQL_CONNECTIONS` is unset and a tool call omits `connection`
-- **THEN** the server connects with the unprefixed `MYSQL_*` settings
+#### Scenario: Omitted connection
+- **WHEN** a tool call omits `connection`
+- **THEN** the server uses that default profile
 
 ### Requirement: Named profiles
-`MYSQL_CONNECTIONS` SHALL be a comma-separated list of profile names. Each name SHALL match letters, digits, and underscores, SHALL start with a letter, and SHALL be matched case-insensitively. For a name `db1` the server SHALL read `MYSQL_DB1_` plus the same suffixes as the default profile. The name `default` SHALL NOT appear in the list. A repeated name, ignoring case, SHALL be rejected. An empty or unset `MYSQL_CONNECTIONS` SHALL mean no extra profiles.
+Each profile section SHALL be selectable by its section name, compared case-insensitively. A repeated section name SHALL fail configuration.
 
-#### Scenario: Two extra profiles
-- **WHEN** `MYSQL_CONNECTIONS` is `db1, db2` and `MYSQL_DB1_HOST` and `MYSQL_DB2_HOST` are set
-- **THEN** tool calls can select `db1` and `db2`, and each uses its own `MYSQL_DB1_*` or `MYSQL_DB2_*` settings
-
-#### Scenario: Invalid list entry
-- **WHEN** `MYSQL_CONNECTIONS` contains `default`, a duplicate, or a token that is not a profile name
-- **THEN** a tool call fails with an error that quotes the bad entry and no pool is opened
+#### Scenario: Two profiles
+- **WHEN** the file has sections `db1` and `db2`
+- **THEN** tool calls can select `db1` and `db2`, and each uses the settings in its own section
 
 ### Requirement: Optional connection argument
 Every tool SHALL accept an optional string argument `connection`. Omitting it SHALL select the `default` profile. A non-string value SHALL be rejected as an invalid parameter.
@@ -40,7 +36,7 @@ A `connection` value that matches no configured profile SHALL be rejected as an 
 
 #### Scenario: Name not configured
 - **WHEN** `connection` is `missing` and no profile has that name
-- **THEN** the call fails as an invalid parameter and the message includes `default` and any names from `MYSQL_CONNECTIONS`
+- **THEN** the call fails as an invalid parameter and the message includes the known profile names
 
 ### Requirement: One pool per profile
 Each profile SHALL have its own pool. Idle close SHALL apply to that profile's pool only.

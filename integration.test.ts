@@ -117,21 +117,12 @@ describe.skipIf(!enabled)("live MySQL and Postgres", () => {
       }
     });
 
+    const configFile = path.join(os.tmpdir(), `rosql-integration-${process.pid}.ini`);
+    fs.writeFileSync(configFile, `[common]\ndefault_profile = default\n\n[default]\nhost = 127.0.0.1\nport = ${mysqlPort}\nuser = mcp\npassword = ${password}\ndialect = mysql\n\n[pg]\ndialect = postgres\nhost = 127.0.0.1\nport = ${pgPort}\nuser = mcp\npassword = ${password}\ndatabase = app\n`);
     process.env.NODE_ENV = "test";
     process.env.MYSQL_ENV = path.join(os.tmpdir(), "mysql-mcp-integration-missing.env");
     delete process.env.MYSQL_CONFIG;
-    process.env.MYSQL_HOST = "127.0.0.1";
-    process.env.MYSQL_PORT = String(mysqlPort);
-    process.env.MYSQL_USER = "mcp";
-    process.env.MYSQL_PASSWORD = password;
-    process.env.MYSQL_DIALECT = "mysql";
-    process.env.MYSQL_CONNECTIONS = "pg";
-    process.env.MYSQL_PG_DIALECT = "postgres";
-    process.env.MYSQL_PG_HOST = "127.0.0.1";
-    process.env.MYSQL_PG_PORT = String(pgPort);
-    process.env.MYSQL_PG_USER = "mcp";
-    process.env.MYSQL_PG_PASSWORD = password;
-    process.env.MYSQL_PG_DATABASE = "app";
+    process.env.ROSQL_CONFIG = configFile;
     ({ handleCallTool } = await import("./src/tools.js"));
   }, 180_000);
 
@@ -171,19 +162,9 @@ describe.skipIf(!enabled)("live MySQL and Postgres", () => {
         env: {
           PATH: process.env.PATH,
           HOME: home,
+          NODE_ENV: "test",
           MYSQL_ENV: path.join(home, "missing.env"),
-          MYSQL_HOST: process.env.MYSQL_HOST,
-          MYSQL_PORT: process.env.MYSQL_PORT,
-          MYSQL_USER: process.env.MYSQL_USER,
-          MYSQL_PASSWORD: process.env.MYSQL_PASSWORD,
-          MYSQL_DIALECT: "mysql",
-          MYSQL_CONNECTIONS: "pg",
-          MYSQL_PG_DIALECT: "postgres",
-          MYSQL_PG_HOST: process.env.MYSQL_PG_HOST,
-          MYSQL_PG_PORT: process.env.MYSQL_PG_PORT,
-          MYSQL_PG_USER: process.env.MYSQL_PG_USER,
-          MYSQL_PG_PASSWORD: process.env.MYSQL_PG_PASSWORD,
-          MYSQL_PG_DATABASE: "app",
+          ROSQL_CONFIG: process.env.ROSQL_CONFIG,
         },
       }
     );

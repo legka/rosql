@@ -170,6 +170,20 @@ describe("resolveConfigFile", () => {
     fs.rmSync(cwd, { recursive: true, force: true });
   });
 
+  it("fails when no config file exists", () => {
+    const cwd = fs.mkdtempSync(path.join(os.tmpdir(), "rosql-cwd-"));
+    const home = fs.mkdtempSync(path.join(os.tmpdir(), "rosql-home-"));
+    expect(() => loadRuntimeConfig({}, { cwd, home })).toThrow("No config file found");
+    fs.rmSync(cwd, { recursive: true, force: true });
+    fs.rmSync(home, { recursive: true, force: true });
+  });
+
+  it("rejects an unknown dialect", () => {
+    expect(() => profilesFromIni("[local]\ndialect = sqlite\n")).toThrow(
+      'Invalid dialect "sqlite". Expected mysql or postgres'
+    );
+  });
+
   it("skips implicit files when NODE_ENV is test", () => {
     const cwd = fs.mkdtempSync(path.join(os.tmpdir(), "rosql-cwd-"));
     const home = fs.mkdtempSync(path.join(os.tmpdir(), "rosql-home-"));

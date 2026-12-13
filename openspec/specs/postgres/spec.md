@@ -7,29 +7,29 @@ Lets a named profile speak Postgres: catalog inspection instead of MySQL `SHOW`,
 ## Requirements
 
 ### Requirement: Dialect selection
-A profile SHALL read `MYSQL_DIALECT`, or `MYSQL_<NAME>_DIALECT` for a named profile. Unset SHALL mean `mysql`. The values `postgres` and `postgresql` SHALL select Postgres. Any other value SHALL fail the tool call with an error that quotes the value, and SHALL NOT open a pool.
+A profile SHALL read `dialect` from the config file. Unset SHALL mean `mysql`. The values `postgres` and `postgresql` SHALL select Postgres. Any other value SHALL fail configuration with an error that quotes the value, and SHALL NOT open a pool.
 
 #### Scenario: Unset dialect stays MySQL
-- **WHEN** `MYSQL_DIALECT` is unset and a tool call uses the default profile
+- **WHEN** a profile omits `dialect`
 - **THEN** the server uses the MySQL driver and MySQL statements
 
 #### Scenario: Named Postgres profile
-- **WHEN** `MYSQL_PG1_DIALECT` is `postgres` and the call sets `connection` to `pg1`
+- **WHEN** section `pg1` sets `dialect` to `postgres` and the call sets `connection` to `pg1`
 - **THEN** the server uses the Postgres driver for that profile only
 
 #### Scenario: Bad dialect
-- **WHEN** `MYSQL_DIALECT` is `sqlite`
-- **THEN** the tool call fails with an invalid-parameter error quoting `sqlite` and no pool is opened
+- **WHEN** a profile sets `dialect` to `sqlite`
+- **THEN** loading the file fails with an error quoting `sqlite` and no pool is opened
 
 ### Requirement: Postgres connection defaults
-A Postgres profile SHALL default the port to 5432 and the database name to `postgres`. `MYSQL_PORT` / `MYSQL_<NAME>_PORT` and `MYSQL_DATABASE` / `MYSQL_<NAME>_DATABASE` SHALL override those defaults. TLS settings SHALL use the same `SSL`, `SSL_CA`, and `SSL_REJECT_UNAUTHORIZED` suffixes as a MySQL profile.
+A Postgres profile SHALL default the port to 5432 and the database name to `postgres`. `port` and `database` SHALL override those defaults.
 
 #### Scenario: Defaults
 - **WHEN** a Postgres profile sets neither port nor database
 - **THEN** the pool uses port 5432 and database `postgres`
 
 #### Scenario: Overrides
-- **WHEN** `MYSQL_PG1_PORT` is `5433` and `MYSQL_PG1_DATABASE` is `app`
+- **WHEN** section `pg1` sets `port` to `5433` and `database` to `app`
 - **THEN** the pg1 pool uses that port and database
 
 ### Requirement: Postgres catalog tools

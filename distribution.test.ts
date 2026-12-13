@@ -114,11 +114,10 @@ describe("self-contained bundles", () => {
   });
 
   it("copied CLI reaches mysql2 when the port is closed", async () => {
+    const file = path.join(copyDir, "mysql.ini");
+    fs.writeFileSync(file, "[default]\nhost = 127.0.0.1\nport = 1\nuser = nobody\npassword = x\n");
     const result = await run(cliBin, ["show-databases"], cleanEnv({
-      MYSQL_HOST: "127.0.0.1",
-      MYSQL_PORT: "1",
-      MYSQL_USER: "nobody",
-      MYSQL_PASSWORD: "x",
+      ROSQL_CONFIG: file,
     }));
     expect(result.code).toBe(1);
     assertNoMissingModule(result.stdout + result.stderr);
@@ -126,12 +125,10 @@ describe("self-contained bundles", () => {
   });
 
   it("copied CLI reaches pg when the dialect is postgres", async () => {
+    const file = path.join(copyDir, "pg.ini");
+    fs.writeFileSync(file, "[default]\ndialect = postgres\nhost = 127.0.0.1\nport = 1\nuser = nobody\npassword = x\n");
     const result = await run(cliBin, ["show-databases"], cleanEnv({
-      MYSQL_DIALECT: "postgres",
-      MYSQL_HOST: "127.0.0.1",
-      MYSQL_PORT: "1",
-      MYSQL_USER: "nobody",
-      MYSQL_PASSWORD: "x",
+      ROSQL_CONFIG: file,
     }));
     expect(result.code).toBe(1);
     assertNoMissingModule(result.stdout + result.stderr);

@@ -9,6 +9,28 @@ beforeEach(() => {
   vi.restoreAllMocks();
 });
 
+const writtenConfigs: string[] = [];
+
+function useConfig(text: string) {
+  const file = path.join(os.tmpdir(), `rosql-srv-${process.pid}-${writtenConfigs.length}-${Date.now()}.ini`);
+  fs.writeFileSync(file, text);
+  writtenConfigs.push(file);
+  vi.stubEnv("NODE_ENV", "test");
+  vi.stubEnv("ROSQL_CONFIG", file);
+  return file;
+}
+
+afterEach(() => {
+  for (const file of writtenConfigs) fs.rmSync(file, { force: true });
+  writtenConfigs.length = 0;
+});
+
+const BASIC_PROFILE = `[default]
+user = testuser
+password = testpass
+idle_timeout_ms = 30000
+`;
+
 describe("validateDatabaseName", () => {
   let validateDatabaseName: (typeof import("./src/validation.js"))["validateDatabaseName"];
   beforeAll(async () => { ({ validateDatabaseName } = await import("./src/validation.js")); });
@@ -187,66 +209,11 @@ describe("parseQueryLimits", () => {
   });
 });
 
-describe("buildSslConfig", () => {
-  let buildSslConfig: (typeof import("./src/pool.js"))["buildSslConfig"];
-  beforeAll(async () => { ({ buildSslConfig } = await import("./src/pool.js")); });
-
-  beforeEach(() => {
-    vi.unstubAllEnvs();
-  });
-
-  it("returns undefined when MYSQL_SSL is not set", () => {
-    expect(buildSslConfig()).toBeUndefined();
-  });
-
-  it("returns undefined when MYSQL_SSL is not 'true'", () => {
-    vi.stubEnv("MYSQL_SSL", "false");
-    expect(buildSslConfig()).toBeUndefined();
-  });
-
-  it("throws when MYSQL_SSL_CA is absent and rejectUnauthorized is true", () => {
-    vi.stubEnv("MYSQL_SSL", "true");
-    expect(() => buildSslConfig()).toThrow("MYSQL_SSL=true requires MYSQL_SSL_CA");
-  });
-
-  it("reads CA file when MYSQL_SSL_CA is set", () => {
-    const tmpCa = path.join(os.tmpdir(), "test-ca.pem");
-    fs.writeFileSync(tmpCa, "fake-cert-content");
-    try {
-      vi.stubEnv("MYSQL_SSL", "true");
-      vi.stubEnv("MYSQL_SSL_CA", tmpCa);
-      const ssl = buildSslConfig() as any;
-      expect(ssl.ca.toString()).toBe("fake-cert-content");
-      expect(ssl.rejectUnauthorized).toBe(true);
-    } finally {
-      fs.unlinkSync(tmpCa);
-    }
-  });
-
-  it("sets rejectUnauthorized false when MYSQL_SSL_REJECT_UNAUTHORIZED=false", () => {
-    vi.stubEnv("MYSQL_SSL", "true");
-    vi.stubEnv("MYSQL_SSL_REJECT_UNAUTHORIZED", "false");
-    const ssl = buildSslConfig() as any;
-    expect(ssl.rejectUnauthorized).toBe(false);
-  });
-
-  it("does not warn when MYSQL_SSL_REJECT_UNAUTHORIZED is false", () => {
-    vi.stubEnv("MYSQL_SSL", "true");
-    vi.stubEnv("MYSQL_SSL_REJECT_UNAUTHORIZED", "false");
-    const errSpy = vi.spyOn(console, "error").mockImplementation(() => {});
-    buildSslConfig();
-    expect(errSpy).not.toHaveBeenCalled();
-  });
-});
-
 describe("pool lifecycle with fake timers", () => {
   beforeEach(async () => {
     vi.resetModules();
     vi.useFakeTimers();
-    vi.stubEnv("NODE_ENV", "test");
-    vi.stubEnv("MYSQL_USER", "testuser");
-    vi.stubEnv("MYSQL_PASSWORD", "testpass");
-    vi.stubEnv("MYSQL_IDLE_TIMEOUT_MS", "30000");
+    useConfig(BASIC_PROFILE);
   });
 
   afterEach(() => {
@@ -261,7 +228,7 @@ describe("pool lifecycle with fake timers", () => {
   });
 
   it("scheduleIdleClose caps timer at IDLE_MAX (86_400_000) for huge timeout values", async () => {
-    vi.stubEnv("MYSQL_IDLE_TIMEOUT_MS", "90000000");
+    useConfig(`[default]\nuser = testuser\npassword = testpass\nidle_timeout_ms = 90000000\n`);
     const spy = vi.spyOn(globalThis, "setTimeout");
     const mod = await import("./src/pool.js");
     mod.scheduleIdleClose();
@@ -291,9 +258,7 @@ describe("pool lifecycle with fake timers", () => {
       end: vi.fn().mockResolvedValue(undefined),
     });
     vi.doMock("mysql2/promise", () => ({ default: { createPool: createPoolSpy } }));
-    vi.stubEnv("NODE_ENV", "test");
-    vi.stubEnv("MYSQL_USER", "testuser");
-    vi.stubEnv("MYSQL_PASSWORD", "testpass");
+    useConfig(BASIC_PROFILE);
     const mod = await import("./src/pool.js");
     const p1 = mod.getPool();
     const p2 = mod.getPool();
@@ -318,10 +283,7 @@ describe("pool lifecycle with fake timers", () => {
     vi.doMock("mysql2/promise", () => ({
       default: { createPool: () => ({ end: endSpy }) },
     }));
-    vi.stubEnv("NODE_ENV", "test");
-    vi.stubEnv("MYSQL_USER", "testuser");
-    vi.stubEnv("MYSQL_PASSWORD", "testpass");
-    vi.stubEnv("MYSQL_IDLE_TIMEOUT_MS", "30000");
+    useConfig(BASIC_PROFILE);
     const mod = await import("./src/pool.js");
     mod.getPool();
     await mod.shutdown(); // end() called once; pool set to null
@@ -362,9 +324,7 @@ describe("pool lifecycle with fake timers", () => {
 describe("shutdown", () => {
   beforeEach(async () => {
     vi.resetModules();
-    vi.stubEnv("NODE_ENV", "test");
-    vi.stubEnv("MYSQL_USER", "testuser");
-    vi.stubEnv("MYSQL_PASSWORD", "testpass");
+    useConfig(BASIC_PROFILE);
   });
 
   it("clears idle timer and nulls pool", async () => {
@@ -425,9 +385,7 @@ describe("tool handler", () => {
     vi.doMock("mysql2/promise", () => ({
       default: { createPool: () => mockPool },
     }));
-    vi.stubEnv("NODE_ENV", "test");
-    vi.stubEnv("MYSQL_USER", "testuser");
-    vi.stubEnv("MYSQL_PASSWORD", "testpass");
+    useConfig(BASIC_PROFILE);
     const mod = await import("./src/server.js");
     handleCallTool = mod.handleCallTool;
   });
@@ -646,7 +604,7 @@ describe("tool handler", () => {
   });
 
   it("run_select_query warns instead of rejecting in warn mode", async () => {
-    vi.stubEnv("MYSQL_QUERY_EXPLAIN_MODE", "warn");
+    useConfig(`${BASIC_PROFILE}explain_mode = warn\n`);
     mockQuery.mockImplementation(async (sqlOrObj) => {
       const sql = typeof sqlOrObj === "string" ? sqlOrObj : sqlOrObj.sql;
       if (sql.startsWith("EXPLAIN")) {
@@ -670,7 +628,7 @@ describe("tool handler", () => {
   });
 
   it("run_select_query sets truncated and row_limit when result matches maxRows", async () => {
-    vi.stubEnv("MYSQL_QUERY_MAX_ROWS", "2");
+    useConfig(`${BASIC_PROFILE}max_rows = 2\n`);
     mockQuery.mockImplementation(async (sqlOrObj) => {
       const sql = typeof sqlOrObj === "string" ? sqlOrObj : sqlOrObj.sql;
       if (sql.startsWith("EXPLAIN")) {
@@ -694,7 +652,7 @@ describe("tool handler", () => {
   });
 
   it("run_select_query truncates by byte limit", async () => {
-    vi.stubEnv("MYSQL_QUERY_MAX_BYTES", "200");
+    useConfig(`${BASIC_PROFILE}max_bytes = 200\n`);
     mockQuery.mockImplementation(async (sqlOrObj) => {
       const sql = typeof sqlOrObj === "string" ? sqlOrObj : sqlOrObj.sql;
       if (sql.startsWith("EXPLAIN")) {
@@ -723,7 +681,7 @@ describe("tool handler", () => {
   });
 
   it("run_select_query enforces byte limit using UTF-8 byte length", async () => {
-    vi.stubEnv("MYSQL_QUERY_MAX_BYTES", "230");
+    useConfig(`${BASIC_PROFILE}max_bytes = 230\n`);
     mockQuery.mockImplementation(async (sqlOrObj) => {
       const sql = typeof sqlOrObj === "string" ? sqlOrObj : sqlOrObj.sql;
       if (sql.startsWith("EXPLAIN")) {
@@ -750,7 +708,7 @@ describe("tool handler", () => {
   });
 
   it("run_select_query throws InternalError when even 0 rows + metadata exceeds byte limit", async () => {
-    vi.stubEnv("MYSQL_QUERY_MAX_BYTES", "50");
+    useConfig(`${BASIC_PROFILE}max_bytes = 50\n`);
     mockQuery.mockImplementation(async (sqlOrObj) => {
       const sql = typeof sqlOrObj === "string" ? sqlOrObj : sqlOrObj.sql;
       if (sql.startsWith("EXPLAIN")) {
@@ -793,7 +751,7 @@ describe("tool handler", () => {
   });
 
   it("run_select_query applies timeout to EXPLAIN preflight", async () => {
-    vi.stubEnv("MYSQL_QUERY_TIMEOUT_MS", "12345");
+    useConfig(`${BASIC_PROFILE}timeout_ms = 12345\n`);
     mockQuery.mockImplementation(async (sqlOrObj) => {
       const sql = typeof sqlOrObj === "string" ? sqlOrObj : sqlOrObj.sql;
       if (sql.startsWith("EXPLAIN")) {
@@ -872,81 +830,26 @@ describe("tool handler", () => {
   });
 });
 
-describe("loadConnectionProfiles", () => {
-  let loadConnectionProfiles: (typeof import("./src/config.js"))["loadConnectionProfiles"];
-  let ConnectionConfigError: (typeof import("./src/config.js"))["ConnectionConfigError"];
+const NAMED_PROFILES = `[common]
+default_profile = default
 
-  beforeAll(async () => {
-    ({ loadConnectionProfiles, ConnectionConfigError } = await import("./src/config.js"));
-  });
+[default]
+host = default-host
+user = testuser
+password = testpass
+idle_timeout_ms = 30000
 
-  it("loads the default profile and named profiles with dialect mysql", () => {
-    const profiles = loadConnectionProfiles({
-      MYSQL_HOST: "localhost",
-      MYSQL_USER: "root",
-      MYSQL_CONNECTIONS: "db1, db2",
-      MYSQL_DB1_HOST: "db1.internal",
-      MYSQL_DB1_PORT: "3307",
-      MYSQL_DB1_USER: "one",
-      MYSQL_DB2_HOST: "db2.internal",
-      MYSQL_DB2_USER: "two",
-    });
-    expect(profiles.map((profile) => profile.name)).toEqual(["default", "db1", "db2"]);
-    expect(profiles.every((profile) => profile.dialect === "mysql")).toBe(true);
-    expect(profiles[1]).toMatchObject({ host: "db1.internal", port: 3307, user: "one", prefix: "DB1" });
-    expect(profiles[2]).toMatchObject({ host: "db2.internal", user: "two", prefix: "DB2" });
-  });
-
-  it("treats an empty MYSQL_CONNECTIONS as no extra profiles", () => {
-    const profiles = loadConnectionProfiles({ MYSQL_CONNECTIONS: "  " });
-    expect(profiles.map((profile) => profile.name)).toEqual(["default"]);
-  });
-
-  it("selects postgres from MYSQL_DIALECT and defaults the port and database", () => {
-    const profiles = loadConnectionProfiles({
-      MYSQL_DIALECT: "postgresql",
-      MYSQL_CONNECTIONS: "pg1",
-      MYSQL_PG1_DIALECT: "postgres",
-      MYSQL_PG1_PORT: "5433",
-      MYSQL_PG1_DATABASE: "app",
-    });
-    expect(profiles[0]).toMatchObject({ dialect: "postgres", port: 5432, database: "postgres" });
-    expect(profiles[1]).toMatchObject({ name: "pg1", dialect: "postgres", port: 5433, database: "app" });
-  });
-
-  it("rejects an unknown dialect before a pool would open", () => {
-    expect(() => loadConnectionProfiles({ MYSQL_DIALECT: "sqlite" })).toThrow(
-      'Invalid dialect "sqlite". Expected mysql or postgres'
-    );
-  });
-
-  it("rejects the reserved name default, duplicates, and bad tokens", () => {
-    expect(() => loadConnectionProfiles({ MYSQL_CONNECTIONS: "default" })).toThrow(ConnectionConfigError);
-    expect(() => loadConnectionProfiles({ MYSQL_CONNECTIONS: "default" })).toThrow(
-      'Invalid connection name "default" in MYSQL_CONNECTIONS'
-    );
-    expect(() => loadConnectionProfiles({ MYSQL_CONNECTIONS: "db1,DB1" })).toThrow(
-      'Duplicate connection name "DB1" in MYSQL_CONNECTIONS'
-    );
-    expect(() => loadConnectionProfiles({ MYSQL_CONNECTIONS: "db-1" })).toThrow(
-      'Invalid connection name "db-1" in MYSQL_CONNECTIONS'
-    );
-  });
-});
+[db1]
+host = db1-host
+user = db1user
+idle_timeout_ms = 10000
+`;
 
 describe("named connection pools", () => {
   beforeEach(() => {
     vi.resetModules();
     vi.useFakeTimers();
-    vi.stubEnv("NODE_ENV", "test");
-    vi.stubEnv("MYSQL_HOST", "default-host");
-    vi.stubEnv("MYSQL_USER", "testuser");
-    vi.stubEnv("MYSQL_PASSWORD", "testpass");
-    vi.stubEnv("MYSQL_IDLE_TIMEOUT_MS", "30000");
-    vi.stubEnv("MYSQL_CONNECTIONS", "db1");
-    vi.stubEnv("MYSQL_DB1_HOST", "db1-host");
-    vi.stubEnv("MYSQL_DB1_USER", "db1user");
-    vi.stubEnv("MYSQL_DB1_IDLE_TIMEOUT_MS", "10000");
+    useConfig(NAMED_PROFILES);
   });
 
   afterEach(() => {
@@ -1000,11 +903,11 @@ describe("named connection pools", () => {
     expect(() => mod.getPool("db1")).toThrow("Server is shutting down");
   });
 
-  it("does not open a pool when MYSQL_CONNECTIONS is invalid", async () => {
-    vi.stubEnv("MYSQL_CONNECTIONS", "default");
+  it("does not open a pool when no config file is present", async () => {
+    vi.stubEnv("ROSQL_CONFIG", "");
     const { createPool } = mockPools();
     const mod = await import("./src/pool.js");
-    expect(() => mod.getPool()).toThrow('Invalid connection name "default"');
+    expect(() => mod.getPool()).toThrow("No config file found");
     expect(createPool).not.toHaveBeenCalled();
   });
 });
@@ -1022,13 +925,7 @@ describe("tool connection argument", () => {
       escapeId: (value: string) => `\`${value}\``,
     });
     vi.doMock("mysql2/promise", () => ({ default: { createPool } }));
-    vi.stubEnv("NODE_ENV", "test");
-    vi.stubEnv("MYSQL_HOST", "default-host");
-    vi.stubEnv("MYSQL_USER", "testuser");
-    vi.stubEnv("MYSQL_PASSWORD", "testpass");
-    vi.stubEnv("MYSQL_CONNECTIONS", "db1");
-    vi.stubEnv("MYSQL_DB1_HOST", "db1-host");
-    vi.stubEnv("MYSQL_DB1_USER", "db1user");
+    useConfig(NAMED_PROFILES);
     const mod = await import("./src/server.js");
     handleCallTool = mod.handleCallTool;
   });
@@ -1082,10 +979,7 @@ describe("tool connection argument", () => {
       this.connect = vi.fn();
     });
     vi.doMock("pg", () => ({ default: { Pool, escapeIdentifier: (value: string) => `"${value}"` } }));
-    vi.stubEnv("NODE_ENV", "test");
-    vi.stubEnv("MYSQL_DIALECT", "postgres");
-    vi.stubEnv("MYSQL_HOST", "pg-host");
-    vi.stubEnv("MYSQL_USER", "pguser");
+    useConfig(`[default]\ndialect = postgres\nhost = pg-host\nuser = pguser\n`);
     const mod = await import("./src/pool.js");
     const pool = mod.getPool();
     expect(pool.dialect).toBe("postgres");
@@ -1100,14 +994,14 @@ describe("tool connection argument", () => {
     vi.doUnmock("pg");
   });
 
-  it("rejects an invalid MYSQL_CONNECTIONS list without opening a pool", async () => {
-    vi.stubEnv("MYSQL_CONNECTIONS", "db-1");
+  it("rejects a missing config file without opening a pool", async () => {
+    vi.stubEnv("ROSQL_CONFIG", "");
     await expect(
       handleCallTool({
         method: "tools/call",
         params: { name: "show_databases" },
       } as any)
-    ).rejects.toThrow(/Invalid connection name "db-1"/);
+    ).rejects.toThrow(/No config file found/);
     expect(createPool).not.toHaveBeenCalled();
   });
 });
@@ -1128,11 +1022,7 @@ describe("postgres tools", () => {
       this.end = vi.fn().mockResolvedValue(undefined);
     });
     vi.doMock("pg", () => ({ default: { Pool, escapeIdentifier: (value: string) => `"${value}"` } }));
-    vi.stubEnv("NODE_ENV", "test");
-    vi.stubEnv("MYSQL_DIALECT", "postgres");
-    vi.stubEnv("MYSQL_HOST", "pg-host");
-    vi.stubEnv("MYSQL_USER", "pguser");
-    vi.stubEnv("MYSQL_PASSWORD", "pgpass");
+    useConfig(`[default]\ndialect = postgres\nhost = pg-host\nuser = pguser\npassword = pgpass\n`);
     const mod = await import("./src/server.js");
     handleCallTool = mod.handleCallTool;
   });

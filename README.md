@@ -161,79 +161,15 @@ password_env = PG1_PASSWORD
 max_rows = 100
 ```
 
-Set `ROSQL_CONFIG` to point at a different file. `MYSQL_CONFIG` is used when `ROSQL_CONFIG` is unset. When no file is present, the `MYSQL_*` variables below are the fallback.
+Set `ROSQL_CONFIG` to point at a different file. `MYSQL_CONFIG` is used when `ROSQL_CONFIG` is unset. A missing file is an error. `MYSQL_HOST` and `MYSQL_CONNECTIONS` do not describe a database.
 
-## Environment fallback
+## Environment
 
-Settings are loaded with the following priority (highest first):
-
-1. Environment variables already set in the process
-2. `./.env` — project-local overrides
-3. `~/.rosql/.env` — global defaults
-
-You can also point to a custom env file via `MYSQL_ENV`:
+`password_env` names an environment variable that holds a password. `MYSQL_ENV` points at a dotenv file. The default file is `~/.rosql/.env`.
 
 ```bash
 export MYSQL_ENV=/path/to/custom.env
 ```
-
-### Example `.env` file
-
-```ini
-# ~/.rosql/.env
-MYSQL_HOST=localhost
-MYSQL_USER=mcp_user
-MYSQL_PASSWORD=strong_password
-# MYSQL_SSL=true
-# MYSQL_SSL_CA=/etc/ssl/mysql-ca.pem
-# MYSQL_SSL_REJECT_UNAUTHORIZED=true
-# MYSQL_CONNECTION_LIMIT=3
-# MYSQL_IDLE_TIMEOUT_MS=300000
-
-# Extra profiles. The unprefixed variables above are the "default" profile.
-# MYSQL_CONNECTIONS=db1,db2
-# MYSQL_DB1_HOST=db1.internal
-# MYSQL_DB1_USER=mcp_user
-# MYSQL_DB1_PASSWORD=strong_password
-# MYSQL_DB2_HOST=db2.internal
-# MYSQL_DB2_USER=mcp_user
-# MYSQL_DB2_PASSWORD=strong_password
-
-# A Postgres profile. Port defaults to 5432 and the database name to postgres.
-# MYSQL_CONNECTIONS=pg1
-# MYSQL_PG1_DIALECT=postgres
-# MYSQL_PG1_HOST=localhost
-# MYSQL_PG1_DATABASE=app
-# MYSQL_PG1_USER=mcp_user
-# MYSQL_PG1_PASSWORD=strong_password
-```
-
-> **Security note:** Prefer the global `.env` file or environment variables over hardcoding passwords in your opencode config.
-
-### Supported variables
-
-| Variable | Default | Description |
-|---|---|---|
-| `MYSQL_DIALECT` | `mysql` | `mysql` or `postgres` (`postgresql` is accepted as an alias). A named profile uses `MYSQL_<NAME>_DIALECT` |
-| `MYSQL_DATABASE` | `postgres` on Postgres profiles | Database name for a Postgres profile. A named profile uses `MYSQL_<NAME>_DATABASE`. MySQL profiles ignore it |
-| `MYSQL_CONNECTIONS` | — | Comma-separated extra profile names (`db1,db2`). The name `default` is reserved for the unprefixed variables. A name `db1` reads `MYSQL_DB1_HOST`, `MYSQL_DB1_PORT`, `MYSQL_DB1_USER`, `MYSQL_DB1_PASSWORD`, `MYSQL_DB1_DATABASE`, `MYSQL_DB1_DIALECT`, `MYSQL_DB1_SSL`, `MYSQL_DB1_SSL_CA`, `MYSQL_DB1_SSL_REJECT_UNAUTHORIZED`, `MYSQL_DB1_CONNECTION_LIMIT`, and `MYSQL_DB1_IDLE_TIMEOUT_MS`, with the same defaults as the unprefixed variables |
-| `MYSQL_HOST` | `localhost` | MySQL host for the `default` profile |
-| `MYSQL_PORT` | `3306` | MySQL port |
-| `MYSQL_USER` | — | MySQL user |
-| `MYSQL_PASSWORD` | — | MySQL password |
-| `MYSQL_SSL` | `false` | Enable TLS (`true` encrypts the wire; **without `MYSQL_SSL_CA` the server certificate is NOT verified**) |
-| `MYSQL_SSL_CA` | — | Path to CA certificate file for server certificate verification |
-| `MYSQL_SSL_REJECT_UNAUTHORIZED` | `true` | Set to `false` to allow unverified server certificates (insecure; explicit opt-in) |
-| `MYSQL_CONNECTION_LIMIT` | `3` | Max connections in the pool (capped at 100) |
-| `MYSQL_IDLE_TIMEOUT_MS` | `300000` (5 min) | Close idle pool after this duration (min 10s, max 24h) |
-| `MYSQL_QUERY_MAX_ROWS` | `1000` | Maximum rows returned by `run_select_query` (capped at 100,000) |
-| `MYSQL_QUERY_TIMEOUT_MS` | `30000` | Per-query timeout (ms) for `run_select_query` (capped at 300,000) |
-| `MYSQL_QUERY_MAX_BYTES` | `1048576` (1 MiB) | Max JSON response size in bytes (capped at 10 MiB) |
-| `MYSQL_QUERY_MAX_LENGTH` | `16384` | Max SQL string length in characters (capped at 1,048,576) |
-| `MYSQL_QUERY_MAX_EXPLAIN_ROWS` | `1000000` | Reject query if estimated rows examined exceeds this (heuristic check; capped at 100,000,000) |
-| `MYSQL_QUERY_MAX_OFFSET` | `100000` | Maximum allowed OFFSET to prevent expensive skip scans (capped at 1,000,000) |
-| `MYSQL_QUERY_EXPLAIN_MODE` | `reject` | `reject` or `warn` for risky EXPLAIN plans (full table scans or high row estimates) |
-| `MYSQL_ENV` | — | Path to a custom `.env` file |
 
 > [!NOTE]
 > The `EXPLAIN` preflight checks are heuristic safeguards designed to block heavy scans or accidental denial of service (DoS). Since summing estimated rows and checking for full-table scans can both over- and under-estimate execution costs, these limits are treated as best-effort defense-in-depth measures. Scoping your MySQL user privileges is the primary line of defense.
@@ -248,7 +184,7 @@ GRANT SELECT, SHOW VIEW ON *.* TO 'mcp_user'@'%';
 FLUSH PRIVILEGES;
 ```
 
-Configure the server with `MYSQL_USER=mcp_user` and `MYSQL_PASSWORD=strong_password`. This limits blast radius if credentials are ever leaked.
+Put that user on the profile, with `password_env` naming the variable that holds the password. This limits blast radius if credentials are ever leaked.
 
 ## Usage with opencode
 
@@ -259,11 +195,7 @@ Add to your opencode config:
   "mcpServers": {
     "mysql": {
       "type": "local",
-      "command": ["rosql-mcp"],
-      "environment": {
-        "MYSQL_HOST": "localhost",
-        "MYSQL_USER": "mcp_user"
-      }
+      "command": ["rosql-mcp"]
     }
   }
 }
@@ -276,11 +208,7 @@ Or point directly at the built file:
   "mcpServers": {
     "mysql": {
       "type": "local",
-      "command": ["node", "/path/to/rosql-mcp/dist/server.cjs"],
-      "environment": {
-        "MYSQL_HOST": "localhost",
-        "MYSQL_USER": "mcp_user"
-      }
+      "command": ["node", "/path/to/rosql-mcp/dist/server.cjs"]
     }
   }
 }
@@ -288,9 +216,9 @@ Or point directly at the built file:
 
 ## Tools
 
-Every tool takes an optional `connection` argument. Omit it to use the `default` profile (the unprefixed `MYSQL_*` variables). Pass `"db1"` to use the profile declared in `MYSQL_CONNECTIONS`.
+Every tool takes an optional `connection` argument. Omit it to use `default_profile`. Pass a section name, such as `"pg1"`, to use that profile.
 
-On a Postgres profile (`MYSQL_DIALECT=postgres`), `show_databases` lists schemas, `show_tables` treats `database` as a schema name, and `show_create_table` requires `schema.table`. `run_select_query` requires `schema.table` there too. MySQL profiles still use `database.table`. Query limits stay on the `MYSQL_QUERY_*` variables for both.
+On a Postgres profile (`dialect = postgres`), `show_databases` lists schemas, `show_tables` treats `database` as a schema name, and `show_create_table` requires `schema.table`. `run_select_query` requires `schema.table` there too. MySQL profiles still use `database.table`. Query limits are the `max_rows` and `timeout_ms` keys in the config file.
 
 - **show_databases** — List all databases on the MySQL server
 - **show_tables** — List all tables in a specific database (requires `database`)
