@@ -19,7 +19,7 @@ jobs:
           node-version: 20
           cache: 'npm'
 
-      - name: Check the tag matches the version
+      - name: Check the tag, version, and changelog
         run: node scripts/check-release-version.mjs "${GITHUB_REF_NAME}"
 
       - name: Install Dependencies

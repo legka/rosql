@@ -277,6 +277,7 @@ npm run build   # bundle with esbuild -> self-contained dist/server.cjs
 npm run lint    # type-check with tsc
 npm test                 # unit tests; does not start databases
 npm run test:integration # MySQL 8.4 and Postgres 16 in Docker, then the tools and the CLI
+npm run release-check    # version, changelog, lint, unit tests, and build
 ```
 
 ## Upgrading to rosql

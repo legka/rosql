@@ -62,3 +62,14 @@ The build SHALL produce `dist/cli.cjs` as well as `dist/server.cjs`. Each file S
 #### Scenario: Both files are directly executable
 - **WHEN** the freshly built `dist/server.cjs` and `dist/cli.cjs` are inspected
 - **THEN** each begins with `#!/usr/bin/env node` and has the executable bit set
+
+### Requirement: Release tag is recorded
+A `v*` release SHALL fail before install when the tag does not match `src/version.ts` and `package.json`. It SHALL also fail when `CHANGELOG.md` has no `## [version]` section for that version. A longer version, such as `3.0.10`, SHALL NOT count as a mention of `3.0.1`. Prose that names the version SHALL NOT count. `npm run release-check` SHALL run that version check for `v` plus the package version, or for the tag given after `--`, then lint, the unit tests, and the build. It SHALL NOT publish. The unit tests SHALL NOT start database containers.
+
+#### Scenario: Changelog section is required
+- **WHEN** the tag matches the source version and `CHANGELOG.md` has no `## [version]` heading for it
+- **THEN** the release check exits non-zero
+
+#### Scenario: A bad tag stops the local check
+- **WHEN** `npm run release-check -- v0.0.0` runs
+- **THEN** the command exits non-zero before lint
