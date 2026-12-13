@@ -161,14 +161,14 @@ password_env = PG1_PASSWORD
 max_rows = 100
 ```
 
-Set `ROSQL_CONFIG` to point at a different file. `MYSQL_CONFIG` is used when `ROSQL_CONFIG` is unset. A missing file is an error. `MYSQL_HOST` and `MYSQL_CONNECTIONS` do not describe a database.
+Set `ROSQL_CONFIG` to point at a different file. A missing file is an error. `MYSQL_HOST` and `MYSQL_CONNECTIONS` do not describe a database. `MYSQL_CONFIG` is retired.
 
 ## Environment
 
-`password_env` names an environment variable that holds a password. `MYSQL_ENV` points at a dotenv file. The default file is `~/.rosql/.env`.
+`password_env` names an environment variable that holds a password. That variable is read from the process environment, then from `.env` in the same directory as the config file. Set `ROSQL_ENV` to use a different dotenv file. `MYSQL_ENV` is retired.
 
 ```bash
-export MYSQL_ENV=/path/to/custom.env
+export ROSQL_ENV=/path/to/custom.env
 ```
 
 > [!NOTE]

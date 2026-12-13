@@ -4,7 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { ConnectionConfigError } from "./src/config.js";
 import { randomBytes } from "node:crypto";
-import { chooseConfigFile } from "./src/env.js";
+import { chooseConfigFile, loadProjectEnv } from "./src/env.js";
 import { encryptPassword, PASSWORD_KEY_ENV } from "./src/password-crypto.js";
 import { formatConfigHelp, loadRuntimeConfig, profilesFromIni, resolveConfigFile } from "./src/profile-file.js";
 
@@ -168,6 +168,62 @@ describe("resolveConfigFile", () => {
       `Config file not found: ${missing}`
     );
     fs.rmSync(cwd, { recursive: true, force: true });
+  });
+
+  it("ignores MYSQL_CONFIG", () => {
+    const cwd = fs.mkdtempSync(path.join(os.tmpdir(), "rosql-cwd-"));
+    const home = fs.mkdtempSync(path.join(os.tmpdir(), "rosql-home-"));
+    const mysql = path.join(cwd, "other.ini");
+    fs.writeFileSync(mysql, "[local]\nhost = mysql\n");
+    const project = writeIni(cwd, "project");
+    expect(resolveConfigFile({ MYSQL_CONFIG: mysql }, cwd, home)).toBe(project);
+    expect(loadRuntimeConfig({ MYSQL_CONFIG: mysql }, { cwd, home }).profiles[0].host).toBe("project");
+    fs.rmSync(cwd, { recursive: true, force: true });
+    fs.rmSync(home, { recursive: true, force: true });
+  });
+
+  it("reads password_env from .env beside the config file", () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "rosql-env-"));
+    const configFile = path.join(dir, "config.ini");
+    fs.writeFileSync(configFile, "[local]\npassword_env = APP_PW\n");
+    fs.writeFileSync(path.join(dir, ".env"), "APP_PW=s3cret\n");
+    const previous = process.env.APP_PW;
+    const previousEnv = process.env.ROSQL_ENV;
+    delete process.env.APP_PW;
+    delete process.env.ROSQL_ENV;
+    try {
+      loadProjectEnv(configFile);
+      expect(profilesFromIni(fs.readFileSync(configFile, "utf8")).profiles[0].password).toBe("s3cret");
+    } finally {
+      if (previous === undefined) delete process.env.APP_PW;
+      else process.env.APP_PW = previous;
+      if (previousEnv === undefined) delete process.env.ROSQL_ENV;
+      else process.env.ROSQL_ENV = previousEnv;
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("uses ROSQL_ENV instead of .env beside the config file", () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "rosql-env-"));
+    const configFile = path.join(dir, "config.ini");
+    const other = path.join(dir, "other.env");
+    fs.writeFileSync(configFile, "[local]\npassword_env = APP_PW\n");
+    fs.writeFileSync(path.join(dir, ".env"), "APP_PW=beside\n");
+    fs.writeFileSync(other, "APP_PW=override\n");
+    const previous = process.env.APP_PW;
+    delete process.env.APP_PW;
+    const previousEnv = process.env.ROSQL_ENV;
+    process.env.ROSQL_ENV = other;
+    try {
+      loadProjectEnv(configFile);
+      expect(profilesFromIni(fs.readFileSync(configFile, "utf8")).profiles[0].password).toBe("override");
+    } finally {
+      if (previous === undefined) delete process.env.APP_PW;
+      else process.env.APP_PW = previous;
+      if (previousEnv === undefined) delete process.env.ROSQL_ENV;
+      else process.env.ROSQL_ENV = previousEnv;
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   it("fails when no config file exists", () => {

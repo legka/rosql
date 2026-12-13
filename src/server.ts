@@ -5,6 +5,7 @@ import {
   ListToolsRequestSchema,
 } from "@modelcontextprotocol/sdk/types.js";
 import { loadProjectEnv } from "./env.js";
+import { resolveConfigFile } from "./profile-file.js";
 import { shutdown } from "./pool.js";
 import { TOOL_DEFINITIONS, handleCallTool } from "./tools.js";
 import { VERSION } from "./version.js";
@@ -29,8 +30,16 @@ mcpServer.setRequestHandler(ListToolsRequestSchema, async () => ({
 
 mcpServer.setRequestHandler(CallToolRequestSchema, handleCallTool);
 
+function resolvedConfigFile(): string | undefined {
+  try {
+    return resolveConfigFile(process.env);
+  } catch {
+    return undefined;
+  }
+}
+
 async function main() {
-  loadProjectEnv();
+  loadProjectEnv(resolvedConfigFile());
 
   // Registered here rather than at module load so that importing this module
   // (as the tests do) does not install global signal handlers. The binary

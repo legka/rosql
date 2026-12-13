@@ -1,7 +1,7 @@
 import fs from "fs";
 import os from "os";
 import path from "path";
-import { chooseConfigFile, CONFIG_DIR, configHome } from "./env.js";
+import { chooseConfigFile, CONFIG_DIR, configHome, noteRetiredOverrides } from "./env.js";
 import { decryptPassword, keyFromEnv, PASSWORD_KEY_ENV, PasswordCryptoError } from "./password-crypto.js";
 import {
   ConnectionConfigError,
@@ -263,13 +263,14 @@ function explicitConfigPath(env: Record<string, string | undefined>, name: strin
   return value;
 }
 
-/** `ROSQL_CONFIG`, then `MYSQL_CONFIG`, then `./.rosql/config.ini`, then the home files. */
+/** `ROSQL_CONFIG`, then `./.rosql/config.ini`, then the home files. */
 export function resolveConfigFile(
   env: Record<string, string | undefined>,
   cwd = process.cwd(),
   home = os.homedir(),
 ): string | undefined {
-  const explicit = explicitConfigPath(env, "ROSQL_CONFIG") ?? explicitConfigPath(env, "MYSQL_CONFIG");
+  noteRetiredOverrides(env);
+  const explicit = explicitConfigPath(env, "ROSQL_CONFIG");
   if (explicit) return explicit;
   if (env.NODE_ENV === "test") return undefined;
   const project = path.join(cwd, CONFIG_DIR, "config.ini");
@@ -300,7 +301,8 @@ export function formatConfigHelp(): string {
   const lines = [
     "A config file is required.",
     "Config file: ./.rosql/config.ini when present, otherwise ~/.rosql/config.ini",
-    "Set ROSQL_CONFIG or MYSQL_CONFIG to use a different path. ROSQL_CONFIG wins.",
+    "Set ROSQL_CONFIG to use a different config file.",
+    "password_env reads ROSQL_ENV, or .env in the config file's directory.",
     "",
     "[common] is reserved. It holds default_profile and shared defaults.",
     "Every other section is a profile. The section name is the connection id.",

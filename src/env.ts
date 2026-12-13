@@ -1,10 +1,8 @@
-import fs from "fs";
 import os from "os";
 import path from "path";
 import dotenv from "dotenv";
 
 export const CONFIG_DIR = ".rosql";
-const DEPRECATED_CONFIG_DIRS = [".mysql-mcp-server", ".mysql-schema-mcp-server"];
 
 export function configHome(home = os.homedir()): string {
   return path.join(home, CONFIG_DIR);
@@ -29,13 +27,6 @@ export function chooseConfigFile(
   return undefined;
 }
 
-function configCandidates(home: string, filename: string): { primary: string; deprecated: string[] } {
-  return {
-    primary: path.join(home, CONFIG_DIR, filename),
-    deprecated: DEPRECATED_CONFIG_DIRS.map((dir) => path.join(home, dir, filename)),
-  };
-}
-
 let warned = false;
 
 function warnOnce(message: string) {
@@ -44,14 +35,23 @@ function warnOnce(message: string) {
   console.error(message);
 }
 
-/** Loads the project env file. Quiet so a status line never lands on stdout. */
-export function loadProjectEnv(): void {
-  let envFile = process.env.MYSQL_ENV;
-  if (!envFile) {
-    const { primary, deprecated } = configCandidates(os.homedir(), ".env");
-    const chosen = chooseConfigFile(primary, deprecated, (file) => fs.existsSync(file));
-    if (chosen?.warning) warnOnce(chosen.warning);
-    envFile = chosen?.file ?? primary;
-  }
+/** MYSQL_CONFIG and MYSQL_ENV are retired names. They are not read. */
+export function noteRetiredOverrides(env: Record<string, string | undefined>) {
+  const lines: string[] = [];
+  if (env.MYSQL_CONFIG) lines.push("WARNING: MYSQL_CONFIG is retired. Set ROSQL_CONFIG to the config file.");
+  if (env.MYSQL_ENV) lines.push("WARNING: MYSQL_ENV is retired. Set ROSQL_ENV to the dotenv file.");
+  if (lines.length === 0) return;
+  warnOnce(lines.join("\n"));
+}
+
+/**
+ * Loads secrets for `password_env`. `ROSQL_ENV` selects the file.
+ * Otherwise the file is `.env` beside the resolved config file.
+ * Quiet so a status line never lands on stdout.
+ */
+export function loadProjectEnv(configFile?: string): void {
+  noteRetiredOverrides(process.env);
+  const envFile = process.env.ROSQL_ENV || (configFile ? path.join(path.dirname(configFile), ".env") : undefined);
+  if (!envFile) return;
   dotenv.config({ path: envFile, quiet: true });
 }

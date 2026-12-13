@@ -13,7 +13,6 @@ function cleanEnv(extra: Record<string, string> = {}): NodeJS.ProcessEnv {
   return {
     PATH: `${path.dirname(process.execPath)}:/usr/bin:/bin`,
     HOME: path.join(copyDir, "home"),
-    MYSQL_ENV: path.join(copyDir, "missing.env"),
     NODE_PATH: "",
     ...extra,
   };

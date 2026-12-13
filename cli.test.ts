@@ -12,8 +12,8 @@ describe("rosql", () => {
   beforeEach(async () => {
     vi.resetModules();
     vi.stubEnv("NODE_ENV", "test");
-    vi.stubEnv("MYSQL_ENV", "/tmp/does-not-exist-cli.env");
-    const file = path.join(os.tmpdir(), `rosql-cli-${process.pid}.ini`);
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "rosql-cli-"));
+    const file = path.join(dir, "config.ini");
     fs.writeFileSync(file, `[common]\ndefault_profile = default\n\n[default]\nhost = default-host\nuser = testuser\npassword = testpass\n\n[db1]\nhost = db1-host\nuser = db1user\n`);
     vi.stubEnv("ROSQL_CONFIG", file);
     createPool = vi.fn().mockImplementation((config: { host?: string }) => ({

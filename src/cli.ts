@@ -1,7 +1,7 @@
 import { McpError } from "@modelcontextprotocol/sdk/types.js";
 import { loadProjectEnv } from "./env.js";
 import { encryptPassword, keyFromEnv, PASSWORD_KEY_ENV, PasswordCryptoError } from "./password-crypto.js";
-import { formatConfigHelp } from "./profile-file.js";
+import { formatConfigHelp, resolveConfigFile } from "./profile-file.js";
 import { shutdown } from "./pool.js";
 import { handleCallTool } from "./tools.js";
 import { VERSION } from "./version.js";
@@ -239,8 +239,16 @@ function readStdin(): Promise<string> {
   });
 }
 
+function resolvedConfigFile(): string | undefined {
+  try {
+    return resolveConfigFile(process.env);
+  } catch {
+    return undefined;
+  }
+}
+
 async function main() {
-  loadProjectEnv();
+  loadProjectEnv(resolvedConfigFile());
   const argv = process.argv.slice(2);
   const stdin = cliReadsStdin(argv) ? await readStdin() : undefined;
   const result = await executeCli(argv, { stdin });

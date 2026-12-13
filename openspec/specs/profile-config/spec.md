@@ -7,15 +7,15 @@ Lets operators describe every database profile in one file, with shared defaults
 ## Requirements
 
 ### Requirement: Profile file location
-When `ROSQL_CONFIG` is set, the server SHALL read that file. When it is unset and `MYSQL_CONFIG` is set, the server SHALL read that file. A set path that does not exist SHALL fail configuration. Otherwise the server SHALL read `./.rosql/config.ini` from the current directory when that file exists. Otherwise it SHALL read `~/.rosql/config.ini` when that file exists. When it does not, the server SHALL read `~/.mysql-mcp-server/config.ini` and then `~/.mysql-schema-mcp-server/config.ini`, and SHALL warn that the directory should move to `~/.rosql`. The file SHALL use `[section]` headers and `key = value` lines.
-
-#### Scenario: ROSQL_CONFIG wins
-- **WHEN** `ROSQL_CONFIG` and `MYSQL_CONFIG` point at different files
-- **THEN** profiles are loaded from the `ROSQL_CONFIG` file
+When `ROSQL_CONFIG` is set, the server SHALL read that file. A set path that does not exist SHALL fail configuration. Otherwise the server SHALL read `./.rosql/config.ini` from the current directory when that file exists. Otherwise it SHALL read `~/.rosql/config.ini` when that file exists. When it does not, the server SHALL read `~/.mysql-mcp-server/config.ini` and then `~/.mysql-schema-mcp-server/config.ini`, and SHALL warn that the directory should move to `~/.rosql`. `MYSQL_CONFIG` SHALL NOT select a file. The file SHALL use `[section]` headers and `key = value` lines.
 
 #### Scenario: Explicit path
-- **WHEN** `MYSQL_CONFIG` points at a profile file and `ROSQL_CONFIG` is unset
+- **WHEN** `ROSQL_CONFIG` points at a profile file
 - **THEN** profiles are loaded from that file
+
+#### Scenario: Retired name
+- **WHEN** `MYSQL_CONFIG` points at a profile file and the current directory has `.rosql/config.ini`
+- **THEN** profiles are loaded from the project file
 
 #### Scenario: Missing explicit path
 - **WHEN** `ROSQL_CONFIG` points at a file that does not exist
@@ -54,7 +54,18 @@ When `ROSQL_CONFIG` is set, the server SHALL read that file. When it is unset an
 - **THEN** loading the file fails and no pool is opened
 
 ### Requirement: Config file is required
-When `ROSQL_CONFIG` and `MYSQL_CONFIG` are unset and none of `./.rosql/config.ini`, `~/.rosql/config.ini`, `~/.mysql-mcp-server/config.ini`, or `~/.mysql-schema-mcp-server/config.ini` exist, loading profiles SHALL fail and SHALL NOT open a pool. `MYSQL_HOST`, `MYSQL_CONNECTIONS`, and `MYSQL_<NAME>_*` SHALL NOT describe a database. `password_env` MAY still name an environment variable that holds a password.
+When `ROSQL_CONFIG` is unset and none of `./.rosql/config.ini`, `~/.rosql/config.ini`, `~/.mysql-mcp-server/config.ini`, or `~/.mysql-schema-mcp-server/config.ini` exist, loading profiles SHALL fail and SHALL NOT open a pool. `MYSQL_HOST`, `MYSQL_CONNECTIONS`, and `MYSQL_<NAME>_*` SHALL NOT describe a database. `password_env` MAY still name an environment variable that holds a password.
+
+### Requirement: Dotenv file
+When `ROSQL_ENV` is set, the server SHALL load that dotenv file. Otherwise it SHALL load `.env` in the directory of the resolved config file. `MYSQL_ENV` SHALL NOT select a file. A missing dotenv file SHALL NOT fail configuration. Variables from that file SHALL be available to `password_env`.
+
+#### Scenario: Beside the config file
+- **WHEN** the resolved config file is `/proj/.rosql/config.ini` and `/proj/.rosql/.env` sets `APP_PW`
+- **THEN** a profile with `password_env = APP_PW` uses that value
+
+#### Scenario: ROSQL_ENV overrides
+- **WHEN** `ROSQL_ENV` points at another dotenv file
+- **THEN** that file is loaded instead of `.env` beside the config file
 
 #### Scenario: No config file
 - **WHEN** no profile file is present

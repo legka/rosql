@@ -117,11 +117,12 @@ describe.skipIf(!enabled)("live MySQL and Postgres", () => {
       }
     });
 
-    const configFile = path.join(os.tmpdir(), `rosql-integration-${process.pid}.ini`);
+    const configDir = fs.mkdtempSync(path.join(os.tmpdir(), "rosql-integration-"));
+    const configFile = path.join(configDir, "config.ini");
     fs.writeFileSync(configFile, `[common]\ndefault_profile = default\n\n[default]\nhost = 127.0.0.1\nport = ${mysqlPort}\nuser = mcp\npassword = ${password}\ndialect = mysql\n\n[pg]\ndialect = postgres\nhost = 127.0.0.1\nport = ${pgPort}\nuser = mcp\npassword = ${password}\ndatabase = app\n`);
     process.env.NODE_ENV = "test";
-    process.env.MYSQL_ENV = path.join(os.tmpdir(), "mysql-mcp-integration-missing.env");
     delete process.env.MYSQL_CONFIG;
+    delete process.env.MYSQL_ENV;
     process.env.ROSQL_CONFIG = configFile;
     ({ handleCallTool } = await import("./src/tools.js"));
   }, 180_000);
@@ -163,7 +164,6 @@ describe.skipIf(!enabled)("live MySQL and Postgres", () => {
           PATH: process.env.PATH,
           HOME: home,
           NODE_ENV: "test",
-          MYSQL_ENV: path.join(home, "missing.env"),
           ROSQL_CONFIG: process.env.ROSQL_CONFIG,
         },
       }
