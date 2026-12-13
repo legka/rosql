@@ -4,6 +4,7 @@ import { encryptPassword, keyFromEnv, PASSWORD_KEY_ENV, PasswordCryptoError } fr
 import { formatConfigHelp } from "./profile-file.js";
 import { shutdown } from "./pool.js";
 import { handleCallTool } from "./tools.js";
+import { VERSION } from "./version.js";
 
 const CONNECTION_FLAG = "--connection, -c   Profile name. Omit it to use the default profile.";
 
@@ -15,11 +16,13 @@ Commands:
   show-create-table <table>
   query <sql>
   encrypt-password   Read a password from stdin and print a password_encrypted value
+  version            Print the rosql version
   help [command]     This page, or help for one command
 
 --connection, -c   Profile name. Omit it to use the default profile.
 --key-env <name>   For encrypt-password, environment variable holding the key. Default: ROSQL_KEY.
 --help, -h         Help for one command: rosql <command> --help
+--version, -V      Print the rosql version
 
 ${formatConfigHelp()}
 `;
@@ -50,6 +53,10 @@ Run one read-only SELECT. Remaining words are joined into the SQL string.
 MySQL tables must be database.table. Postgres tables must be schema.table.
 
 ${CONNECTION_FLAG}
+`,
+  version: `Usage: rosql version
+
+Print the rosql version.
 `,
   "encrypt-password": `Usage: rosql encrypt-password [--key-env <name>]
 
@@ -88,11 +95,16 @@ export function parseCliArgs(argv: string[]): { ok: true; invocation: Invocation
   let connection: string | undefined;
   let keyEnv: string | undefined;
   let help = false;
+  let version = false;
 
   for (let i = 0; i < argv.length; i++) {
     const token = argv[i];
     if (token === "--help" || token === "-h") {
       help = true;
+      continue;
+    }
+    if (token === "--version" || token === "-V") {
+      version = true;
       continue;
     }
     if (token === "--connection" || token === "-c") {
@@ -133,6 +145,11 @@ export function parseCliArgs(argv: string[]): { ok: true; invocation: Invocation
       invocation: { help: true, command: topic && topic !== "help" ? topic : "help", positionals: [], connection, keyEnv },
     };
   }
+  if (version || command === "version") {
+    const extra = positionals.filter((word) => word !== "version");
+    if (extra.length > 0) return { ok: false, result: fail("version takes no arguments") };
+    return { ok: true, invocation: { help: false, command: "version", positionals: [], connection, keyEnv } };
+  }
   return { ok: true, invocation: { help: false, command, positionals: positionals.slice(1), connection, keyEnv } };
 }
 
@@ -168,6 +185,9 @@ export async function executeCli(argv: string[], options?: { stdin?: string }): 
   if (invocation.help) return helpResult(invocation.command);
   if (invocation.keyEnv && invocation.command !== "encrypt-password") {
     return fail("--key-env is only valid with encrypt-password");
+  }
+  if (invocation.command === "version") {
+    return { code: 0, stdout: `rosql ${VERSION}\n`, stderr: "" };
   }
   if (invocation.command === "encrypt-password") {
     return encryptPasswordCommand(invocation, options?.stdin ?? "");

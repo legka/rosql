@@ -34,6 +34,22 @@ describe("rosql", () => {
     vi.doUnmock("mysql2/promise");
   });
 
+  it("prints the package version and does not open a pool", async () => {
+    const pkg = JSON.parse(fs.readFileSync(new URL("./package.json", import.meta.url), "utf8")) as { version: string };
+    const { VERSION } = await import("./src/version.js");
+    expect(VERSION).toBe(pkg.version);
+    for (const argv of [["version"], ["--version"], ["-V"]]) {
+      const result = await executeCli(argv);
+      expect(result.code).toBe(0);
+      expect(result.stdout).toBe(`rosql ${pkg.version}\n`);
+      expect(result.stderr).toBe("");
+    }
+    const extra = await executeCli(["version", "extra"]);
+    expect(extra.code).toBe(2);
+    expect(extra.stderr).toContain("version takes no arguments");
+    expect(createPool).not.toHaveBeenCalled();
+  });
+
   it("prints help on stdout and does not open a pool", async () => {
     const result = await executeCli(["help"]);
     expect(result.code).toBe(0);

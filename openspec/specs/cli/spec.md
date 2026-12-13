@@ -65,3 +65,14 @@ A successful tool result SHALL be written to stdout and the process SHALL exit 0
 #### Scenario: Unknown command
 - **WHEN** the user runs `rosql drop-database --help`
 - **THEN** the exit code is 2
+
+### Requirement: Version command
+`rosql version`, `rosql --version`, and `rosql -V` SHALL print `rosql` and the package version on stdout and exit 0. They SHALL NOT open a pool. The version text SHALL be the same value the MCP server reports as `serverInfo.version`. Extra arguments SHALL exit 2.
+
+#### Scenario: Version command
+- **WHEN** the user runs `rosql version`
+- **THEN** stdout is `rosql` followed by the package version, the exit code is 0, and no pool is opened
+
+#### Scenario: Extra argument
+- **WHEN** the user runs `rosql version extra`
+- **THEN** the exit code is 2

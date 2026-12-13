@@ -7,13 +7,14 @@ import {
 import { loadProjectEnv } from "./env.js";
 import { shutdown } from "./pool.js";
 import { TOOL_DEFINITIONS, handleCallTool } from "./tools.js";
+import { VERSION } from "./version.js";
 
 export { handleCallTool };
 
 const mcpServer = new Server(
   {
     name: "rosql-mcp",
-    version: "3.0.0",
+    version: VERSION,
   },
   {
     capabilities: {
