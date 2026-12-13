@@ -165,44 +165,41 @@ describe("parseConnectionLimit", () => {
 });
 
 describe("parseQueryLimits", () => {
-  let parseQueryMaxRows: any;
-  let parseQueryTimeoutMs: any;
-  let parseQueryMaxBytes: any;
-  let parseQueryMaxLength: any;
-  let parseQueryMaxExplainRows: any;
-  let parseQueryExplainMode: any;
+  const limits: { name: string; parse: (raw: string | undefined) => number; fallback: number; cap: number; sample: number }[] = [];
 
   beforeAll(async () => {
     const mod = await import("./src/config.js");
-    parseQueryMaxRows = mod.parseQueryMaxRows;
-    parseQueryTimeoutMs = mod.parseQueryTimeoutMs;
-    parseQueryMaxBytes = mod.parseQueryMaxBytes;
-    parseQueryMaxLength = mod.parseQueryMaxLength;
-    parseQueryMaxExplainRows = mod.parseQueryMaxExplainRows;
-    parseQueryExplainMode = mod.parseQueryExplainMode;
+    limits.push(
+      { name: "max_rows", parse: mod.parseQueryMaxRows, fallback: 1000, cap: 100_000, sample: 500 },
+      { name: "timeout_ms", parse: mod.parseQueryTimeoutMs, fallback: 30_000, cap: 300_000, sample: 15_000 },
+      { name: "max_bytes", parse: mod.parseQueryMaxBytes, fallback: 1_048_576, cap: 10_485_760, sample: 2000 },
+      { name: "max_length", parse: mod.parseQueryMaxLength, fallback: 16_384, cap: 1_048_576, sample: 8192 },
+      { name: "max_explain_rows", parse: mod.parseQueryMaxExplainRows, fallback: 1_000_000, cap: 100_000_000, sample: 5000 },
+      { name: "max_offset", parse: mod.parseQueryMaxOffset, fallback: 100_000, cap: 1_000_000, sample: 50_000 },
+    );
   });
 
-  it("handles valid and invalid inputs correctly", () => {
-    expect(parseQueryMaxRows(undefined)).toBe(1000);
-    expect(parseQueryMaxRows("abc")).toBe(1000);
-    expect(parseQueryMaxRows("500")).toBe(500);
+  it("uses the fallback for missing, empty, and non-positive input", () => {
+    for (const limit of limits) {
+      expect(limit.parse(undefined), limit.name).toBe(limit.fallback);
+      expect(limit.parse(""), limit.name).toBe(limit.fallback);
+      expect(limit.parse("abc"), limit.name).toBe(limit.fallback);
+      expect(limit.parse("0"), limit.name).toBe(limit.fallback);
+      expect(limit.parse("-1"), limit.name).toBe(limit.fallback);
+      expect(limit.parse("Infinity"), limit.name).toBe(limit.fallback);
+    }
+  });
 
-    expect(parseQueryTimeoutMs(undefined)).toBe(30000);
-    expect(parseQueryTimeoutMs("-100")).toBe(30000);
-    expect(parseQueryTimeoutMs("15000")).toBe(15000);
+  it("keeps a value inside the cap and caps a larger one", () => {
+    for (const limit of limits) {
+      expect(limit.parse(String(limit.sample)), limit.name).toBe(limit.sample);
+      expect(limit.parse(String(limit.cap)), limit.name).toBe(limit.cap);
+      expect(limit.parse(String(limit.cap + 1)), limit.name).toBe(limit.cap);
+    }
+  });
 
-    expect(parseQueryMaxBytes(undefined)).toBe(1048576);
-    expect(parseQueryMaxBytes("hello")).toBe(1048576);
-    expect(parseQueryMaxBytes("2000")).toBe(2000);
-
-    expect(parseQueryMaxLength(undefined)).toBe(16384);
-    expect(parseQueryMaxLength("0")).toBe(16384);
-    expect(parseQueryMaxLength("8192")).toBe(8192);
-
-    expect(parseQueryMaxExplainRows(undefined)).toBe(1000000);
-    expect(parseQueryMaxExplainRows("bad")).toBe(1000000);
-    expect(parseQueryMaxExplainRows("5000")).toBe(5000);
-
+  it("accepts only reject or warn for explain_mode", async () => {
+    const { parseQueryExplainMode } = await import("./src/config.js");
     expect(parseQueryExplainMode(undefined)).toBe("reject");
     expect(parseQueryExplainMode("warn")).toBe("warn");
     expect(parseQueryExplainMode("other")).toBe("reject");

@@ -16,34 +16,31 @@ export function parseConnectionLimit(raw: string | undefined): number {
   return Math.min(num, CONNECTION_LIMIT_MAX);
 }
 
-export function parseQueryMaxRows(raw: string | undefined): number {
+/** Invalid, empty, or non-positive input returns `fallback`. A larger number is capped. */
+function parseCapped(raw: string | undefined, fallback: number, cap: number): number {
   const num = Number(raw);
-  if (!Number.isFinite(num) || num <= 0) return 1000;
-  return Math.min(num, 100_000);
+  if (!Number.isFinite(num) || num <= 0) return fallback;
+  return Math.min(num, cap);
+}
+
+export function parseQueryMaxRows(raw: string | undefined): number {
+  return parseCapped(raw, 1000, 100_000);
 }
 
 export function parseQueryTimeoutMs(raw: string | undefined): number {
-  const num = Number(raw);
-  if (!Number.isFinite(num) || num <= 0) return 30000;
-  return Math.min(num, 300_000);
+  return parseCapped(raw, 30_000, 300_000);
 }
 
 export function parseQueryMaxBytes(raw: string | undefined): number {
-  const num = Number(raw);
-  if (!Number.isFinite(num) || num <= 0) return 1048576;
-  return Math.min(num, 10_485_760);
+  return parseCapped(raw, 1_048_576, 10_485_760);
 }
 
 export function parseQueryMaxLength(raw: string | undefined): number {
-  const num = Number(raw);
-  if (!Number.isFinite(num) || num <= 0) return 16384;
-  return Math.min(num, 1_048_576);
+  return parseCapped(raw, 16_384, 1_048_576);
 }
 
 export function parseQueryMaxExplainRows(raw: string | undefined): number {
-  const num = Number(raw);
-  if (!Number.isFinite(num) || num <= 0) return 1000000;
-  return Math.min(num, 100_000_000);
+  return parseCapped(raw, 1_000_000, 100_000_000);
 }
 
 export type ExplainMode = "reject" | "warn";
@@ -54,9 +51,7 @@ export function parseQueryExplainMode(raw: string | undefined): ExplainMode {
 }
 
 export function parseQueryMaxOffset(raw: string | undefined): number {
-  const num = Number(raw);
-  if (!Number.isFinite(num) || num <= 0) return 100000;
-  return Math.min(num, 1_000_000);
+  return parseCapped(raw, 100_000, 1_000_000);
 }
 
 export interface QueryConfig {
