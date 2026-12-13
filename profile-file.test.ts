@@ -1,9 +1,12 @@
 import { describe, it, expect } from "vitest";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import { ConnectionConfigError } from "./src/config.js";
 import { randomBytes } from "node:crypto";
 import { chooseConfigFile } from "./src/env.js";
 import { encryptPassword, PASSWORD_KEY_ENV } from "./src/password-crypto.js";
-import { formatConfigHelp, profilesFromIni } from "./src/profile-file.js";
+import { formatConfigHelp, loadRuntimeConfig, profilesFromIni, resolveConfigFile } from "./src/profile-file.js";
 
 const file = `
 [common]
@@ -120,6 +123,64 @@ describe("chooseConfigFile", () => {
   });
 });
 
+describe("resolveConfigFile", () => {
+  function writeIni(dir: string, host: string): string {
+    const folder = path.join(dir, ".rosql");
+    fs.mkdirSync(folder, { recursive: true });
+    const file = path.join(folder, "config.ini");
+    fs.writeFileSync(file, `[local]\nhost = ${host}\n`);
+    return file;
+  }
+
+  it("prefers ROSQL_CONFIG over MYSQL_CONFIG and the project file", () => {
+    const cwd = fs.mkdtempSync(path.join(os.tmpdir(), "rosql-cwd-"));
+    const home = fs.mkdtempSync(path.join(os.tmpdir(), "rosql-home-"));
+    const rosql = path.join(os.tmpdir(), `rosql-explicit-${process.pid}.ini`);
+    const mysql = path.join(os.tmpdir(), `mysql-explicit-${process.pid}.ini`);
+    fs.writeFileSync(rosql, "[local]\nhost = rosql\n");
+    fs.writeFileSync(mysql, "[local]\nhost = mysql\n");
+    writeIni(cwd, "project");
+    writeIni(home, "home");
+    const env = { ROSQL_CONFIG: rosql, MYSQL_CONFIG: mysql };
+    expect(resolveConfigFile(env, cwd, home)).toBe(rosql);
+    expect(loadRuntimeConfig(env, { cwd, home }).profiles[0].host).toBe("rosql");
+    fs.rmSync(cwd, { recursive: true, force: true });
+    fs.rmSync(home, { recursive: true, force: true });
+    fs.rmSync(rosql, { force: true });
+    fs.rmSync(mysql, { force: true });
+  });
+
+  it("uses the project file ahead of the home file", () => {
+    const cwd = fs.mkdtempSync(path.join(os.tmpdir(), "rosql-cwd-"));
+    const home = fs.mkdtempSync(path.join(os.tmpdir(), "rosql-home-"));
+    writeIni(cwd, "project");
+    writeIni(home, "home");
+    expect(loadRuntimeConfig({}, { cwd, home }).profiles[0].host).toBe("project");
+    fs.rmSync(cwd, { recursive: true, force: true });
+    fs.rmSync(home, { recursive: true, force: true });
+  });
+
+  it("fails when ROSQL_CONFIG names a missing file", () => {
+    const cwd = fs.mkdtempSync(path.join(os.tmpdir(), "rosql-cwd-"));
+    writeIni(cwd, "project");
+    const missing = path.join(cwd, "missing.ini");
+    expect(() => resolveConfigFile({ ROSQL_CONFIG: missing, MYSQL_CONFIG: writeIni(cwd, "mysql") }, cwd, cwd)).toThrow(
+      `Config file not found: ${missing}`
+    );
+    fs.rmSync(cwd, { recursive: true, force: true });
+  });
+
+  it("skips implicit files when NODE_ENV is test", () => {
+    const cwd = fs.mkdtempSync(path.join(os.tmpdir(), "rosql-cwd-"));
+    const home = fs.mkdtempSync(path.join(os.tmpdir(), "rosql-home-"));
+    writeIni(cwd, "project");
+    writeIni(home, "home");
+    expect(resolveConfigFile({ NODE_ENV: "test" }, cwd, home)).toBeUndefined();
+    fs.rmSync(cwd, { recursive: true, force: true });
+    fs.rmSync(home, { recursive: true, force: true });
+  });
+});
+
 describe("formatConfigHelp", () => {
   it("shows the file structure and every parameter group", () => {
     const help = formatConfigHelp();
@@ -133,7 +194,9 @@ describe("formatConfigHelp", () => {
     expect(help).toContain("password_env");
     expect(help).toContain("password_base64");
     expect(help).toContain("password_encrypted");
+    expect(help).toContain("./.rosql/config.ini");
     expect(help).toContain("~/.rosql/config.ini");
+    expect(help).toContain("ROSQL_CONFIG");
     expect(help).toMatch(/^ {2}host +profile /m);
     expect(help).toMatch(/^ {2}password_encrypted +profile /m);
     expect(help).toMatch(/^ {2}ssl_ca +profile /m);

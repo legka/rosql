@@ -7,14 +7,26 @@ Lets operators describe every database profile in one file, with shared defaults
 ## Requirements
 
 ### Requirement: Profile file location
-When `MYSQL_CONFIG` is set, the server SHALL read that file. Otherwise it SHALL read `~/.rosql/config.ini` when that file exists. When it does not, the server SHALL read `~/.mysql-mcp-server/config.ini` and then `~/.mysql-schema-mcp-server/config.ini`, and SHALL warn that the directory should move to `~/.rosql`. The file SHALL use `[section]` headers and `key = value` lines.
+When `ROSQL_CONFIG` is set, the server SHALL read that file. When it is unset and `MYSQL_CONFIG` is set, the server SHALL read that file. A set path that does not exist SHALL fail configuration. Otherwise the server SHALL read `./.rosql/config.ini` from the current directory when that file exists. Otherwise it SHALL read `~/.rosql/config.ini` when that file exists. When it does not, the server SHALL read `~/.mysql-mcp-server/config.ini` and then `~/.mysql-schema-mcp-server/config.ini`, and SHALL warn that the directory should move to `~/.rosql`. The file SHALL use `[section]` headers and `key = value` lines.
+
+#### Scenario: ROSQL_CONFIG wins
+- **WHEN** `ROSQL_CONFIG` and `MYSQL_CONFIG` point at different files
+- **THEN** profiles are loaded from the `ROSQL_CONFIG` file
 
 #### Scenario: Explicit path
-- **WHEN** `MYSQL_CONFIG` points at a profile file
+- **WHEN** `MYSQL_CONFIG` points at a profile file and `ROSQL_CONFIG` is unset
 - **THEN** profiles are loaded from that file
 
+#### Scenario: Missing explicit path
+- **WHEN** `ROSQL_CONFIG` points at a file that does not exist
+- **THEN** loading fails and no pool is opened
+
+#### Scenario: Project directory
+- **WHEN** the current directory has `.rosql/config.ini` and `~/.rosql/config.ini` also exists
+- **THEN** profiles are loaded from the project file
+
 #### Scenario: Deprecated directory
-- **WHEN** `~/.rosql/config.ini` is absent and `~/.mysql-mcp-server/config.ini` exists
+- **WHEN** `./.rosql/config.ini` and `~/.rosql/config.ini` are absent and `~/.mysql-mcp-server/config.ini` exists
 - **THEN** profiles are loaded from the old file and stderr warns to move the directory to `~/.rosql`
 
 ### Requirement: Common defaults and profiles
@@ -42,7 +54,7 @@ When `MYSQL_CONFIG` is set, the server SHALL read that file. Otherwise it SHALL 
 - **THEN** loading the file fails and no pool is opened
 
 ### Requirement: Fallback to environment variables
-When `MYSQL_CONFIG` is unset and none of `~/.rosql/config.ini`, `~/.mysql-mcp-server/config.ini`, or `~/.mysql-schema-mcp-server/config.ini` exist, profiles SHALL still be loaded from the `MYSQL_*` variables.
+When `ROSQL_CONFIG` and `MYSQL_CONFIG` are unset and none of `./.rosql/config.ini`, `~/.rosql/config.ini`, `~/.mysql-mcp-server/config.ini`, or `~/.mysql-schema-mcp-server/config.ini` exist, profiles SHALL still be loaded from the `MYSQL_*` variables.
 
 #### Scenario: No config file
 - **WHEN** no profile file is present and `MYSQL_HOST` is set

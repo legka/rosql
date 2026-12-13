@@ -22,7 +22,7 @@ Use the MCP tools when they are available. Otherwise use the `rosql` command. Do
 | Show CREATE TABLE | `show_create_table` | `rosql show-create-table <table>` |
 | Run one SELECT | `run_select_query` | `rosql query '<sql>'` |
 
-Pass `connection` / `--connection <id>` to pick a profile. Omit it to use the default profile from `~/.rosql/config.ini`.
+Pass `connection` / `--connection <id>` to pick a profile. Omit it to use the default profile. A project `./.rosql/config.ini` is used when it exists, otherwise `~/.rosql/config.ini`. `ROSQL_CONFIG` overrides both.
 
 `rosql <command> --help` prints that command. `rosql help` also prints the config file.
 
@@ -36,6 +36,6 @@ The result is JSON: `{ rows, meta }`. `meta.truncated` means the rows are incomp
 
 ## Config
 
-Profiles live in `~/.rosql/config.ini`. `[common]` holds `default_profile` and shared limits. Connection settings (`dialect`, `host`, `port`, `database`, `user`, password sources, `password_key_env`, `ssl`, `ssl_ca`) belong only on a profile, along with `title` and `description`. `rosql help` lists every parameter and its scope.
+Profiles are read from `./.rosql/config.ini` when that file exists, otherwise from `~/.rosql/config.ini`. `ROSQL_CONFIG` wins over `MYSQL_CONFIG`. `[common]` holds `default_profile` and shared limits. Connection settings (`dialect`, `host`, `port`, `database`, `user`, password sources, `password_key_env`, `ssl`, `ssl_ca`) belong only on a profile, along with `title` and `description`. `rosql help` lists every parameter and its scope.
 
 A password is one of `password`, `password_env`, `password_base64`, or `password_encrypted`. Do not invent a password or print one. To produce an encrypted value, the operator runs `rosql encrypt-password` with the password on stdin and the key in `ROSQL_KEY`.

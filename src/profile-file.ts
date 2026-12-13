@@ -1,7 +1,7 @@
 import fs from "fs";
 import os from "os";
 import path from "path";
-import { chooseConfigFile, configHome } from "./env.js";
+import { chooseConfigFile, CONFIG_DIR, configHome } from "./env.js";
 import { decryptPassword, keyFromEnv, PASSWORD_KEY_ENV, PasswordCryptoError } from "./password-crypto.js";
 import {
   ConnectionConfigError,
@@ -260,18 +260,28 @@ export function profilesFromIni(text: string, env: Record<string, string | undef
   return { profiles: built, defaultName };
 }
 
-function configFilePath(env: Record<string, string | undefined>): string | undefined {
-  if (env.MYSQL_CONFIG) {
-    if (!fs.existsSync(env.MYSQL_CONFIG)) {
-      throw new ConnectionConfigError(`Config file not found: ${env.MYSQL_CONFIG}`);
-    }
-    return env.MYSQL_CONFIG;
-  }
+function explicitConfigPath(env: Record<string, string | undefined>, name: string): string | undefined {
+  const value = env[name];
+  if (!value) return undefined;
+  if (!fs.existsSync(value)) throw new ConnectionConfigError(`Config file not found: ${value}`);
+  return value;
+}
+
+/** `ROSQL_CONFIG`, then `MYSQL_CONFIG`, then `./.rosql/config.ini`, then the home files. */
+export function resolveConfigFile(
+  env: Record<string, string | undefined>,
+  cwd = process.cwd(),
+  home = os.homedir(),
+): string | undefined {
+  const explicit = explicitConfigPath(env, "ROSQL_CONFIG") ?? explicitConfigPath(env, "MYSQL_CONFIG");
+  if (explicit) return explicit;
   if (env.NODE_ENV === "test") return undefined;
-  const primary = path.join(configHome(), "config.ini");
+  const project = path.join(cwd, CONFIG_DIR, "config.ini");
+  if (fs.existsSync(project)) return project;
+  const primary = path.join(configHome(home), "config.ini");
   const deprecated = [
-    path.join(os.homedir(), ".mysql-mcp-server", "config.ini"),
-    path.join(os.homedir(), ".mysql-schema-mcp-server", "config.ini"),
+    path.join(home, ".mysql-mcp-server", "config.ini"),
+    path.join(home, ".mysql-schema-mcp-server", "config.ini"),
   ];
   const chosen = chooseConfigFile(primary, deprecated, (file) => fs.existsSync(file));
   if (chosen?.warning) console.error(chosen.warning);
@@ -279,8 +289,11 @@ function configFilePath(env: Record<string, string | undefined>): string | undef
 }
 
 /** The profile file when one is selected, otherwise the MYSQL_* profiles. */
-export function loadRuntimeConfig(env: Record<string, string | undefined> = process.env): RuntimeConfig {
-  const file = configFilePath(env);
+export function loadRuntimeConfig(
+  env: Record<string, string | undefined> = process.env,
+  locations: { cwd?: string; home?: string } = {},
+): RuntimeConfig {
+  const file = resolveConfigFile(env, locations.cwd ?? process.cwd(), locations.home ?? os.homedir());
   if (!file) {
     return { profiles: loadConnectionProfiles(env), defaultName: "default" };
   }
@@ -289,9 +302,9 @@ export function loadRuntimeConfig(env: Record<string, string | undefined> = proc
 
 export function formatConfigHelp(): string {
   const lines = [
-    "Config file: ~/.rosql/config.ini",
-    "Set MYSQL_CONFIG to use a different path.",
-    "When this file is absent, MYSQL_* environment variables are used.",
+    "Config file: ./.rosql/config.ini when present, otherwise ~/.rosql/config.ini",
+    "Set ROSQL_CONFIG or MYSQL_CONFIG to use a different path. ROSQL_CONFIG wins.",
+    "When no file is present, MYSQL_* environment variables are used.",
     "",
     "[common] is reserved. It holds default_profile and shared defaults.",
     "Every other section is a profile. The section name is the connection id.",

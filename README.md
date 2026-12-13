@@ -134,7 +134,7 @@ overwrites the symlink and package directory. To uninstall:
 
 ## Configuration
 
-Profiles live in `~/.rosql/config.ini`. `[common]` holds `default_profile` and shared limits. Connection settings, including host, user, password, and TLS, belong on the profile. A profile replaces only the shared keys it sets. `rosql help` prints the layout and every parameter.
+Profiles are read from `./.rosql/config.ini` when that file exists, otherwise from `~/.rosql/config.ini`. `[common]` holds `default_profile` and shared limits. Connection settings, including host, user, password, and TLS, belong on the profile. A profile replaces only the shared keys it sets. `rosql help` prints the layout and every parameter.
 
 ```ini
 [common]
@@ -161,7 +161,7 @@ password_env = PG1_PASSWORD
 max_rows = 100
 ```
 
-Set `MYSQL_CONFIG` to point at a different file. When no file is present, the `MYSQL_*` variables below are the fallback.
+Set `ROSQL_CONFIG` to point at a different file. `MYSQL_CONFIG` is used when `ROSQL_CONFIG` is unset. When no file is present, the `MYSQL_*` variables below are the fallback.
 
 ## Environment fallback
 
