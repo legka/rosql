@@ -137,6 +137,15 @@ describe.skipIf(!enabled)("live MySQL and Postgres", () => {
     removeContainers();
   });
 
+  it("lists both fixture profiles without a password", async () => {
+    const text = await callTool("list_profiles");
+    expect(JSON.parse(text)).toEqual([
+      { name: "default", title: null, description: null, dialect: "mysql", host: "127.0.0.1", default: true },
+      { name: "pg", title: null, description: null, dialect: "postgres", host: "127.0.0.1", default: false },
+    ]);
+    expect(text).not.toContain(password);
+  });
+
   it("reads the MySQL fixture through the tools", async () => {
     expect(await callTool("show_databases")).toContain("app");
     expect(await callTool("show_tables", { database: "app" })).toContain("users");

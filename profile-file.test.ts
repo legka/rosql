@@ -6,7 +6,7 @@ import { ConnectionConfigError } from "./src/config.js";
 import { randomBytes } from "node:crypto";
 import { chooseConfigFile, loadProjectEnv } from "./src/env.js";
 import { encryptPassword, PASSWORD_KEY_ENV } from "./src/password-crypto.js";
-import { formatConfigHelp, loadRuntimeConfig, profilesFromIni, resolveConfigFile } from "./src/profile-file.js";
+import { formatConfigHelp, loadRuntimeConfig, profilesFromIni, resolveConfigFile, summarizeProfiles } from "./src/profile-file.js";
 
 const file = `
 [common]
@@ -103,6 +103,32 @@ describe("profilesFromIni", () => {
 
   it("requires default_profile when several profiles have no default name", () => {
     expect(() => profilesFromIni("[a]\nhost = h\n\n[b]\nhost = h\n")).toThrow("Set default_profile");
+  });
+});
+
+describe("summarizeProfiles", () => {
+  it("lists only the public fields and marks the default_profile", () => {
+    const summaries = summarizeProfiles(profilesFromIni(file, { MYSQL_PASSWORD: "from-env" }));
+    expect(summaries).toEqual([
+      { name: "local", title: "Local MySQL", description: "Read-only account on this machine", dialect: "mysql", host: "db.local", default: true },
+      { name: "pg1", title: "App Postgres", description: "Production app database", dialect: "postgres", host: "pg.internal", default: false },
+    ]);
+  });
+
+  it("uses null for an unset title and description", () => {
+    const [summary] = summarizeProfiles(profilesFromIni("[only]\nhost = h\n"));
+    expect(summary).toEqual({ name: "only", title: null, description: null, dialect: "mysql", host: "h", default: true });
+  });
+
+  it("leaves out the password, user, port, and database", () => {
+    const text = summarizeProfiles(profilesFromIni(file, { MYSQL_PASSWORD: "from-env" }));
+    const serialized = JSON.stringify(text);
+    expect(serialized).not.toContain("secret");
+    expect(serialized).not.toContain("from-env");
+    expect(serialized).not.toContain("mcp_user");
+    for (const summary of text) {
+      expect(Object.keys(summary).sort()).toEqual(["default", "description", "dialect", "host", "name", "title"]);
+    }
   });
 });
 

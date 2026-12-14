@@ -17,14 +17,15 @@ Use the MCP tools when they are available. Otherwise use the `rosql` command. Do
 
 | Operation | MCP tool | CLI |
 |---|---|---|
+| List profiles (no password) | `list_profiles` | `rosql profiles` |
 | List databases (MySQL) or schemas (Postgres) | `show_databases` | `rosql show-databases` |
 | List tables | `show_tables` | `rosql show-tables <database>` |
 | Show CREATE TABLE | `show_create_table` | `rosql show-create-table <table>` |
 | Run one SELECT | `run_select_query` | `rosql query '<sql>'` |
 
-Pass `connection` / `--connection <id>` to pick a profile. Omit it to use the default profile. A project `./.rosql/config.ini` is used when it exists, otherwise `~/.rosql/config.ini`. `ROSQL_CONFIG` overrides both.
+Pass `connection` / `--connection <id>` to pick a profile; `list_profiles` gives the ids. Omit it to use the default profile. A project `./.rosql/config.ini` is used when it exists, otherwise `~/.rosql/config.ini`. `ROSQL_CONFIG` overrides both.
 
-`rosql profiles` lists name, title, dialect, and host, and does not print a password. `ROSQL_VERBOSE=1` or `rosql --verbose` logs the config file, the profile, and pool open or close on stderr. It stays off by default. `rosql <command> --help` prints that command. `rosql help` also prints the config file.
+`list_profiles` returns name, title, description, dialect, host, and the default flag as JSON. `rosql profiles` prints name, title, dialect, and host. Neither shows a password. `ROSQL_VERBOSE=1` or `rosql --verbose` logs the config file, the profile, and pool open or close on stderr. It stays off by default. `rosql <command> --help` prints that command. `rosql help` also prints the config file.
 
 On Postgres, the `database` argument is a schema name. `show_create_table` requires `schema.table`.
 

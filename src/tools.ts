@@ -4,7 +4,7 @@ import {
   type CallToolRequest,
   type Tool,
 } from "@modelcontextprotocol/sdk/types.js";
-import { getPool } from "./pool.js";
+import { getPool, listProfiles } from "./pool.js";
 import { ConnectionConfigError, UnknownConnectionError } from "./config.js";
 import { validateDatabaseName, validateTableName, quoteIdentifier } from "./validation.js";
 import { validateSelectQuery } from "./query-validation.js";
@@ -18,12 +18,20 @@ type ToolResult = {
 
 export const TOOL_DEFINITIONS: Tool[] = [
   {
+    name: "list_profiles",
+    description: "List the configured connection profiles. Returns JSON: [{ name, title, description, dialect, host, default }]. Pass a name as the connection argument of the other tools; default: true marks the profile used when connection is omitted. Never returns a password. Opens no database connection.",
+    inputSchema: {
+      type: "object",
+      properties: {},
+    },
+  },
+  {
     name: "show_databases",
     description: "List databases on a MySQL connection, or schemas on a Postgres connection",
     inputSchema: {
       type: "object",
       properties: {
-        connection: { type: "string", description: "Connection profile name. Omit to use the default profile." },
+        connection: { type: "string", description: "Connection profile name, as listed by list_profiles. Omit to use the default profile." },
       },
     },
   },
@@ -33,7 +41,7 @@ export const TOOL_DEFINITIONS: Tool[] = [
     inputSchema: {
       type: "object",
       properties: {
-        connection: { type: "string", description: "Connection profile name. Omit to use the default profile." },
+        connection: { type: "string", description: "Connection profile name, as listed by list_profiles. Omit to use the default profile." },
         database: { type: "string", description: "MySQL database name, or Postgres schema name" },
       },
       required: ["database"],
@@ -45,7 +53,7 @@ export const TOOL_DEFINITIONS: Tool[] = [
     inputSchema: {
       type: "object",
       properties: {
-        connection: { type: "string", description: "Connection profile name. Omit to use the default profile." },
+        connection: { type: "string", description: "Connection profile name, as listed by list_profiles. Omit to use the default profile." },
         table: { type: "string", description: "Table name. MySQL accepts table or database.table. Postgres requires schema.table" },
       },
       required: ["table"],
@@ -57,7 +65,7 @@ export const TOOL_DEFINITIONS: Tool[] = [
     inputSchema: {
       type: "object",
       properties: {
-        connection: { type: "string", description: "Connection profile name. Omit to use the default profile." },
+        connection: { type: "string", description: "Connection profile name, as listed by list_profiles. Omit to use the default profile." },
         sql: { type: "string", description: "A single SELECT. MySQL: database.table. Postgres: schema.table" },
       },
       required: ["sql"],
@@ -403,8 +411,13 @@ function poolFor(args: Record<string, unknown> | undefined) {
   if (raw !== undefined && typeof raw !== "string") {
     throw new McpError(ErrorCode.InvalidParams, "connection must be a string");
   }
+  return withConfigErrors(() => getPool(raw));
+}
+
+/** A missing or invalid config file, or an unknown profile name, is the caller's parameter error. */
+function withConfigErrors<T>(read: () => T): T {
   try {
-    return getPool(raw);
+    return read();
   } catch (error: unknown) {
     if (error instanceof ConnectionConfigError || error instanceof UnknownConnectionError) {
       throw new McpError(ErrorCode.InvalidParams, error.message);
@@ -413,8 +426,17 @@ function poolFor(args: Record<string, unknown> | undefined) {
   }
 }
 
+function handleListProfiles(): ToolResult {
+  const profiles = withConfigErrors(listProfiles);
+  return {
+    content: [{ type: "text" as const, text: JSON.stringify(profiles, null, 2) }],
+  };
+}
+
 export async function handleCallTool(request: CallToolRequest): Promise<ToolResult> {
   try {
+    // Before poolFor: list_profiles opens no pool and ignores `connection`.
+    if (request.params.name === "list_profiles") return handleListProfiles();
     const db = poolFor(request.params.arguments);
     switch (request.params.name) {
       case "show_databases":

@@ -1,7 +1,7 @@
 import { McpError } from "@modelcontextprotocol/sdk/types.js";
 import { loadProjectEnv } from "./env.js";
 import { encryptPassword, keyFromEnv, PASSWORD_KEY_ENV, PasswordCryptoError } from "./password-crypto.js";
-import { formatConfigHelp, loadRuntimeConfig, resolveConfigFile, type RuntimeConfig } from "./profile-file.js";
+import { formatConfigHelp, loadRuntimeConfig, resolveConfigFile, summarizeProfiles, type RuntimeConfig } from "./profile-file.js";
 import { shutdown } from "./pool.js";
 import { handleCallTool } from "./tools.js";
 import { VERSION } from "./version.js";
@@ -209,12 +209,12 @@ function encryptPasswordCommand(invocation: Invocation, stdin: string): CliResul
 function formatProfiles(runtime: RuntimeConfig): string {
   const rows = [
     ["name", "title", "dialect", "host", "default"],
-    ...runtime.profiles.map((profile) => [
+    ...summarizeProfiles(runtime).map((profile) => [
       profile.name,
       profile.title ?? "",
       profile.dialect,
       profile.host,
-      profile.name === runtime.defaultName ? "yes" : "",
+      profile.default ? "yes" : "",
     ]),
   ];
   const widths = rows[0].map((_, index) => Math.max(...rows.map((row) => row[index].length)));

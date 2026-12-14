@@ -246,10 +246,11 @@ Or point directly at the built file:
 
 ## Tools
 
-Every tool takes an optional `connection` argument. Omit it to use `default_profile`. Pass a section name, such as `"pg1"`, to use that profile.
+Every tool except `list_profiles` takes an optional `connection` argument. Omit it to use `default_profile`. Pass a section name, such as `"pg1"`, to use that profile. `list_profiles` returns the names you can pass.
 
 On a Postgres profile (`dialect = postgres`), `show_databases` lists schemas, `show_tables` treats `database` as a schema name, and `show_create_table` requires `schema.table`. `run_select_query` requires `schema.table` there too. MySQL profiles still use `database.table`. Query limits are the `max_rows` and `timeout_ms` keys in the config file.
 
+- **list_profiles** — List the configured profiles: name, title, description, dialect, host, and which one is the default. Takes no arguments, opens no connection, and never returns a password, user, port, or database
 - **show_databases** — List all databases on the MySQL server
 - **show_tables** — List all tables in a specific database (requires `database`)
 - **show_create_table** — Show the CREATE TABLE statement for a specific table (requires `table`, supports `database.table` format)

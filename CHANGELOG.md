@@ -2,6 +2,12 @@
 
 Notable changes in the 3.0.x series. Releases before 3.0.0 are not listed.
 
+## [Unreleased]
+
+### Added
+
+- The `list_profiles` MCP tool returns each profile's name, title, description, dialect, and host as JSON, and marks the default profile. It takes no arguments, opens no pool, and does not return a password, user, port, or database. The other tools' `connection` description points to it.
+
 ## [3.0.2] - 2026-12-14
 
 ### Changed

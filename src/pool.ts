@@ -7,7 +7,7 @@ import {
   type QueryConfig,
 } from "./config.js";
 import { logVerbose } from "./env.js";
-import { loadRuntimeConfig, type RuntimeConfig } from "./profile-file.js";
+import { loadRuntimeConfig, summarizeProfiles, type ProfileSummary, type RuntimeConfig } from "./profile-file.js";
 
 export interface DbConnection {
   query(sql: string | { sql: string; timeout?: number }): Promise<[any[], any[] | undefined]>;
@@ -103,6 +103,11 @@ let runtimeCache: RuntimeConfig | undefined;
 function runtimeConfig(): RuntimeConfig {
   if (!runtimeCache) runtimeCache = loadRuntimeConfig();
   return runtimeCache;
+}
+
+/** The profiles `getPool` can select, without secrets. Opens no pool. */
+export function listProfiles(): ProfileSummary[] {
+  return summarizeProfiles(runtimeConfig());
 }
 
 /** Resets the idle-close timer for one profile. No-arg calls target `default`. */

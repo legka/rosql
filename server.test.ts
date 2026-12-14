@@ -935,6 +935,27 @@ describe("named connection pools", () => {
     expect(() => mod.getPool("db1")).toThrow("Server is shutting down");
   });
 
+  it("lists profiles without opening a pool", async () => {
+    const { createPool } = mockPools();
+    const mod = await import("./src/pool.js");
+    expect(mod.listProfiles().map((profile) => [profile.name, profile.default])).toEqual([
+      ["default", true],
+      ["db1", false],
+    ]);
+    expect(createPool).not.toHaveBeenCalled();
+    expect(mod.getPoolStatus().active).toBe(false);
+    expect(mod.getPoolStatus("db1").active).toBe(false);
+  });
+
+  it("lists the first parse after the config file changes", async () => {
+    mockPools();
+    const mod = await import("./src/pool.js");
+    expect(mod.listProfiles()).toHaveLength(2);
+    fs.writeFileSync(process.env.ROSQL_CONFIG!, "[other]\nhost = other-host\n");
+    expect(mod.listProfiles().map((profile) => profile.name)).toEqual(["default", "db1"]);
+    expect(() => mod.getPool("other")).toThrow(/Unknown connection "other"/);
+  });
+
   it("does not open a pool when no config file is present", async () => {
     vi.stubEnv("ROSQL_CONFIG", "");
     const { createPool } = mockPools();
@@ -1044,6 +1065,82 @@ describe("tool connection argument", () => {
       } as any)
     ).rejects.toThrow(/No config file found/);
     expect(createPool).not.toHaveBeenCalled();
+  });
+});
+
+describe("list_profiles tool", () => {
+  let createPool: ReturnType<typeof vi.fn>;
+
+  beforeEach(() => {
+    vi.resetModules();
+    createPool = vi.fn().mockReturnValue({ end: vi.fn().mockResolvedValue(undefined) });
+    vi.doMock("mysql2/promise", () => ({ default: { createPool } }));
+  });
+
+  afterEach(() => {
+    vi.doUnmock("mysql2/promise");
+  });
+
+  async function callListProfiles(args?: Record<string, unknown>) {
+    const mod = await import("./src/server.js");
+    return mod.handleCallTool({
+      method: "tools/call",
+      params: { name: "list_profiles", ...(args ? { arguments: args } : {}) },
+    } as any);
+  }
+
+  it("is in the tool list with no arguments", async () => {
+    const { TOOL_DEFINITIONS } = await import("./src/tools.js");
+    const tool = TOOL_DEFINITIONS.find((item) => item.name === "list_profiles");
+    expect(tool?.inputSchema).toEqual({ type: "object", properties: {} });
+  });
+
+  it("returns every profile, marks the default, and opens no pool", async () => {
+    useConfig(`[common]
+default_profile = pg1
+
+[local]
+host = db.local
+user = mcp_user
+password = local-secret
+
+[pg1]
+title = App Postgres
+description = Production app database
+dialect = postgres
+host = pg.internal
+port = 6543
+database = app
+password = pg-secret
+`);
+    const result = await callListProfiles();
+    expect(result.isError).toBeUndefined();
+    expect(JSON.parse(result.content[0].text)).toEqual([
+      { name: "local", title: null, description: null, dialect: "mysql", host: "db.local", default: false },
+      { name: "pg1", title: "App Postgres", description: "Production app database", dialect: "postgres", host: "pg.internal", default: true },
+    ]);
+    expect(result.content[0].text).not.toContain("secret");
+    expect(result.content[0].text).not.toContain("mcp_user");
+    expect(result.content[0].text).not.toContain("6543");
+    expect(createPool).not.toHaveBeenCalled();
+  });
+
+  it("ignores a connection argument of any type", async () => {
+    useConfig(NAMED_PROFILES);
+    for (const connection of ["missing", 1]) {
+      const result = await callListProfiles({ connection });
+      expect(JSON.parse(result.content[0].text).map((profile: { name: string }) => profile.name)).toEqual(["default", "db1"]);
+    }
+    expect(createPool).not.toHaveBeenCalled();
+  });
+
+  it("fails as InvalidParams when no config file is found", async () => {
+    vi.stubEnv("NODE_ENV", "test");
+    vi.stubEnv("ROSQL_CONFIG", "");
+    const error = await callListProfiles().catch((caught: unknown) => caught);
+    expect(error).toBeInstanceOf(McpError);
+    expect((error as McpError).code).toBe(ErrorCode.InvalidParams);
+    expect((error as McpError).message).toContain("No config file found");
   });
 });
 

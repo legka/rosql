@@ -64,6 +64,28 @@ export interface RuntimeConfig {
   defaultName: string;
 }
 
+/** The profile fields that are safe to show a caller. Never a password, user, port, database, or TLS setting. */
+export interface ProfileSummary {
+  name: string;
+  title: string | null;
+  description: string | null;
+  dialect: ConnectionProfile["dialect"];
+  host: string;
+  default: boolean;
+}
+
+/** Builds each summary field by field, so a field added to a profile later is not shown by accident. */
+export function summarizeProfiles(runtime: RuntimeConfig): ProfileSummary[] {
+  return runtime.profiles.map((profile) => ({
+    name: profile.name,
+    title: profile.title ?? null,
+    description: profile.description ?? null,
+    dialect: profile.dialect,
+    host: profile.host,
+    default: profile.name === runtime.defaultName,
+  }));
+}
+
 interface RawSection {
   name: string;
   values: Record<string, string>;
