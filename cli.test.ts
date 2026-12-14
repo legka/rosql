@@ -139,10 +139,18 @@ describe("rosql", () => {
     expect(createPool).not.toHaveBeenCalled();
   });
 
+  it("reads stdin for encrypt-password when a flag comes before the command", () => {
+    expect(cliReadsStdin(["-v", "encrypt-password"])).toBe(true);
+    expect(cliReadsStdin(["--key-env", "K", "encrypt-password"])).toBe(true);
+    expect(cliReadsStdin(["--key-env=K", "encrypt-password"])).toBe(true);
+    expect(cliReadsStdin(["-v", "query", "SELECT 1"])).toBe(false);
+  });
+
   it("skips stdin when encrypt-password is asked for help", async () => {
     expect(cliReadsStdin(["encrypt-password"])).toBe(true);
     expect(cliReadsStdin(["encrypt-password", "--help"])).toBe(false);
     expect(cliReadsStdin(["encrypt-password", "-h"])).toBe(false);
+    expect(cliReadsStdin(["-h", "encrypt-password"])).toBe(false);
     const result = await executeCli(["encrypt-password", "--help"]);
     expect(result.code).toBe(0);
     expect(result.stdout).toContain("stdin");

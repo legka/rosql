@@ -90,7 +90,8 @@ Do not put the key in config.ini. A key already set in the process is kept; the 
 
 /** True when encrypt-password must read stdin. Help does not. */
 export function cliReadsStdin(argv: string[]): boolean {
-  return argv[0] === "encrypt-password" && !argv.includes("--help") && !argv.includes("-h");
+  const parsed = parseCliArgs(argv);
+  return parsed.ok && !parsed.invocation.help && parsed.invocation.command === "encrypt-password";
 }
 
 export interface CliResult {
@@ -311,7 +312,8 @@ async function main() {
   const result = await executeCli(argv, { stdin });
   if (result.stdout) process.stdout.write(result.stdout);
   if (result.stderr) process.stderr.write(result.stderr);
-  process.exit(result.code);
+  // No process.exit here: writes to a pipe are asynchronous, and exiting early truncates them.
+  process.exitCode = result.code;
 }
 
 if (process.env.NODE_ENV !== "test") {
