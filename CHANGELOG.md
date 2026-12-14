@@ -4,6 +4,20 @@ Notable changes in the 3.0.x series. Releases before 3.0.0 are not listed.
 
 ## [3.0.2] - Unreleased
 
+### Changed
+
+- A `v*` release also stops when the version's `CHANGELOG.md` section is not dated `YYYY-MM-DD` or has no entries.
+- The release workflow runs on Node 22. vitest 5 does not support Node 20. `rosql-mcp` and `rosql` still run on Node 18 or later.
+
+### Fixed
+
+- The Postgres query check rejects functions that run SQL given as text, such as `query_to_xml`, `cursor_to_xml`, and `ts_stat`, and functions that dump a whole table, schema, or database, such as `table_to_xml` and `database_to_xml`. Before, a query run through them got past the check.
+- The Postgres query check rejects `pg_try_advisory_lock_shared`, `pg_try_advisory_xact_lock`, and `pg_try_advisory_xact_lock_shared`, like the other advisory locks.
+- A Postgres pool logs an idle connection's error on stderr. Before, a database restart or a killed backend ended `rosql-mcp` with an uncaught exception.
+- On Postgres with `explain_mode = warn`, a failed EXPLAIN gives a warning and the query still runs. Before, the query failed because the transaction was aborted.
+- `rosql` no longer cuts off long output written to a pipe.
+- `rosql encrypt-password` reads stdin when a flag comes first, as in `rosql -v encrypt-password`.
+
 ## [3.0.1] - 2026-12-13
 
 ### Added
