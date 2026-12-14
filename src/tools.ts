@@ -219,6 +219,8 @@ async function runPostgresSelect(
     let hasFullScan = false;
     let preflightStatus = "ok";
     const warnings: string[] = [];
+    // A failed EXPLAIN aborts the transaction. The savepoint lets warn mode roll back to it and still run the SELECT.
+    await connection.query("SAVEPOINT rosql_preflight");
     try {
       const [planRows] = await connection.query(`EXPLAIN (FORMAT JSON) ${valResult.normalisedSql}`);
       const summary = readPostgresExplain(planRows);
@@ -250,6 +252,7 @@ async function runPostgresSelect(
         console.error("EXPLAIN preflight failed:", explainErr instanceof Error ? explainErr.message : String(explainErr));
         throw new McpError(ErrorCode.InvalidParams, "Preflight EXPLAIN failed");
       }
+      await connection.query("ROLLBACK TO SAVEPOINT rosql_preflight");
       preflightStatus = "warning";
       warnings.push("preflight explain failed");
     }

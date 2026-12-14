@@ -74,6 +74,30 @@ describe("validatePostgresSelectQuery", () => {
     expectFail(dblink);
   });
 
+  it("rejects functions that run SQL given as text", () => {
+    for (const sql of [
+      "SELECT query_to_xml('select dblink_exec(''dbname=app'', ''delete from app.users'')', true, true, '') FROM app.t",
+      "SELECT query_to_xml_and_xmlschema('select 1', true, true, '') FROM app.t",
+      "SELECT cursor_to_xml('c', 10, true, true, '') FROM app.t",
+      "SELECT * FROM ts_stat('select pg_advisory_lock(1)')",
+      "SELECT database_to_xml(true, true, '') FROM app.t",
+    ]) {
+      expectFail(validatePostgresSelectQuery(sql, maxLength, maxRows));
+    }
+  });
+
+  it("rejects every session-level and try advisory lock", () => {
+    for (const fn of [
+      "pg_try_advisory_lock_shared",
+      "pg_try_advisory_xact_lock",
+      "pg_try_advisory_xact_lock_shared",
+    ]) {
+      const res = validatePostgresSelectQuery(`SELECT ${fn}(42) FROM app.t LIMIT 1`, maxLength, maxRows);
+      expectFail(res);
+      expect(res.reason).toContain(fn.toUpperCase());
+    }
+  });
+
   it("rejects a limit above the cap", () => {
     const res = validatePostgresSelectQuery("SELECT id FROM app.users LIMIT 1001", maxLength, maxRows);
     expectFail(res);

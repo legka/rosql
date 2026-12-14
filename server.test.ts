@@ -1005,10 +1005,12 @@ describe("tool connection argument", () => {
     vi.resetModules();
     const createPool = vi.fn();
     vi.doMock("mysql2/promise", () => ({ default: { createPool } }));
-    const Pool = vi.fn(function Pool(this: { end: ReturnType<typeof vi.fn>; query: ReturnType<typeof vi.fn>; connect: ReturnType<typeof vi.fn> }) {
+    const on = vi.fn();
+    const Pool = vi.fn(function Pool(this: { end: ReturnType<typeof vi.fn>; query: ReturnType<typeof vi.fn>; connect: ReturnType<typeof vi.fn>; on: typeof on }) {
       this.end = vi.fn().mockResolvedValue(undefined);
       this.query = vi.fn();
       this.connect = vi.fn();
+      this.on = on;
     });
     vi.doMock("pg", () => ({ default: { Pool, escapeIdentifier: (value: string) => `"${value}"` } }));
     useConfig(`[default]\ndialect = postgres\nhost = pg-host\nuser = pguser\n`);
@@ -1022,6 +1024,13 @@ describe("tool connection argument", () => {
       database: "postgres",
       user: "pguser",
     }));
+    // An idle client that loses its connection makes pg emit 'error'. A listener keeps the process alive.
+    expect(on).toHaveBeenCalledWith("error", expect.any(Function));
+    const onError = on.mock.calls.find((call) => call[0] === "error")![1] as (e: Error) => void;
+    const consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
+    expect(() => onError(new Error("terminating connection due to administrator command"))).not.toThrow();
+    expect(consoleError).toHaveBeenCalledWith("postgres pool error (default):", "terminating connection due to administrator command");
+    consoleError.mockRestore();
     vi.doUnmock("mysql2/promise");
     vi.doUnmock("pg");
   });
@@ -1048,10 +1057,11 @@ describe("postgres tools", () => {
     query = vi.fn().mockResolvedValue({ rows: [{ schema: "app" }], fields: [] });
     connectQuery = vi.fn();
     const client = { query: connectQuery, release: vi.fn() };
-    const Pool = vi.fn(function Pool(this: { query: typeof query; connect: ReturnType<typeof vi.fn>; end: ReturnType<typeof vi.fn> }) {
+    const Pool = vi.fn(function Pool(this: { query: typeof query; connect: ReturnType<typeof vi.fn>; end: ReturnType<typeof vi.fn>; on: ReturnType<typeof vi.fn> }) {
       this.query = query;
       this.connect = vi.fn().mockResolvedValue(client);
       this.end = vi.fn().mockResolvedValue(undefined);
+      this.on = vi.fn();
     });
     vi.doMock("pg", () => ({ default: { Pool, escapeIdentifier: (value: string) => `"${value}"` } }));
     useConfig(`[default]\ndialect = postgres\nhost = pg-host\nuser = pguser\npassword = pgpass\n`);
@@ -1128,10 +1138,43 @@ describe("postgres tools", () => {
     const calls = connectQuery.mock.calls.map((call) => String(call[0]));
     expect(calls[0]).toBe("BEGIN READ ONLY");
     expect(calls[1]).toMatch(/^SET LOCAL statement_timeout = /);
-    expect(calls[2].startsWith("EXPLAIN (FORMAT JSON) ")).toBe(true);
-    expect(calls[2]).not.toContain("ANALYZE");
+    expect(calls[2]).toBe("SAVEPOINT rosql_preflight");
+    expect(calls[3].startsWith("EXPLAIN (FORMAT JSON) ")).toBe(true);
+    expect(calls[3]).not.toContain("ANALYZE");
+    expect(calls).not.toContain("ROLLBACK TO SAVEPOINT rosql_preflight");
     expect(calls).toContain("COMMIT");
     expect(result.isError).toBeUndefined();
     expect(result.content[0].text).toContain('"id"');
+  });
+
+  it("rolls back to the savepoint and still runs the select when EXPLAIN fails in warn mode", async () => {
+    vi.resetModules();
+    useConfig(`[default]\ndialect = postgres\nhost = pg-host\nuser = pguser\npassword = pgpass\nexplain_mode = warn\n`);
+    ({ handleCallTool } = await import("./src/server.js"));
+    // Like Postgres: after a failed statement, everything but a rollback fails until the transaction recovers.
+    let aborted = false;
+    connectQuery.mockImplementation(async (sql: string) => {
+      if (sql.startsWith("ROLLBACK")) {
+        aborted = false;
+        return { rows: [], fields: [] };
+      }
+      if (aborted) throw new Error("current transaction is aborted, commands ignored until end of transaction block");
+      if (sql.startsWith("EXPLAIN")) {
+        aborted = true;
+        throw new Error("EXPLAIN failed");
+      }
+      if (sql.startsWith("SELECT")) return { rows: [{ id: 1 }], fields: [{ name: "id" }] };
+      return { rows: [], fields: [] };
+    });
+    const result = await handleCallTool({
+      method: "tools/call",
+      params: { name: "run_select_query", arguments: { sql: "SELECT id FROM app.users" } },
+    } as any);
+    const calls = connectQuery.mock.calls.map((call) => String(call[0]));
+    expect(calls.indexOf("ROLLBACK TO SAVEPOINT rosql_preflight")).toBeGreaterThan(calls.indexOf("SAVEPOINT rosql_preflight"));
+    expect(calls).toContain("COMMIT");
+    expect(result.isError).toBeUndefined();
+    expect(result.content[0].text).toContain('"id"');
+    expect(result.content[0].text).toContain("preflight explain failed");
   });
 });

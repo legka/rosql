@@ -134,7 +134,7 @@ export function scheduleIdleClose(name = "default") {
 function openPool(profile: ConnectionProfile): DbPool {
   const ssl = profile.resolvedSsl;
   if (profile.dialect === "postgres") {
-    return wrapPg(new pg.Pool({
+    const pgPool = new pg.Pool({
       host: profile.host,
       port: profile.port,
       user: profile.user,
@@ -143,7 +143,12 @@ function openPool(profile: ConnectionProfile): DbPool {
       max: profile.connectionLimit,
       ssl,
       statement_timeout: profile.query.timeoutMs,
-    }), profile.query);
+    });
+    // pg emits 'error' when an idle client loses its connection. Without a listener Node exits.
+    pgPool.on("error", (e) => {
+      console.error(`postgres pool error (${profile.name}):`, e instanceof Error ? e.message : String(e));
+    });
+    return wrapPg(pgPool, profile.query);
   }
   return wrapMysql(mysql.createPool({
     host: profile.host,
