@@ -287,7 +287,7 @@ A release is an annotated `v*` tag. Pushing that tag runs `.github/workflows/rel
 Prepare the commit you will tag:
 
 1. Set `src/version.ts` and `package.json` `"version"` to the same value.
-2. In `CHANGELOG.md`, give that version a dated section, `## [3.0.1] - 2026-12-13`. The check looks for a `## [version]` heading. A longer heading such as `## [3.0.10]`, or the version written only in a sentence, does not count. Point the version link at the bottom at the compare from the previous tag to this one, `v3.0.0...v3.0.1`.
+2. In `CHANGELOG.md`, give that version a dated section, `## [3.0.1] - 2026-12-13`. The check needs that exact heading with a `YYYY-MM-DD` date, and at least one `- ` entry before the next `## ` heading. `## [3.0.1] - Unreleased`, a section with no entries, a longer heading such as `## [3.0.10]`, or the version written only in a sentence, does not count. Point the version link at the bottom at the compare from the previous tag to this one, `v3.0.0...v3.0.1`.
 3. Run `npm run release-check`. It checks the version and the changelog, then lint, unit tests, and the build. `npm run release-check -- v3.0.1` names the tag. The command does not publish.
 4. Commit those changes and push the branch.
 
@@ -299,7 +299,7 @@ git tag -a v3.0.1 -m "release 3.0.1"
 git push origin v3.0.1
 ```
 
-The workflow stops before `npm ci` when the tag differs from `src/version.ts` and `package.json`, or when `CHANGELOG.md` has no `## [version]` section for it.
+The workflow stops before `npm ci` when the tag differs from `src/version.ts` and `package.json`, or when `CHANGELOG.md` has no dated `## [version] - YYYY-MM-DD` section with entries for it.
 
 ## Upgrading to rosql
 

@@ -1,5 +1,6 @@
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { releaseTag } from "./scripts/release-check.mjs";
@@ -7,9 +8,9 @@ import { releaseTag } from "./scripts/release-check.mjs";
 const script = path.resolve("scripts/release-check.mjs");
 const version = JSON.parse(fs.readFileSync("package.json", "utf8")).version as string;
 
-function fail(args: string[], env?: NodeJS.ProcessEnv) {
+function fail(args: string[], env?: NodeJS.ProcessEnv, scriptPath = script) {
   try {
-    execFileSync(process.execPath, [script, ...args], { encoding: "utf8", env });
+    execFileSync(process.execPath, [scriptPath, ...args], { encoding: "utf8", env });
   } catch (error) {
     return error as { status: number; stdout: string; stderr: string };
   }
@@ -30,9 +31,21 @@ describe("release-check", () => {
   });
 
   it("uses the package version when no tag is given, then runs the next step", () => {
-    const error = fail([], { ...process.env, PATH: "" });
-    expect(error.stdout).toBe(`release-check v${version}\n`);
-    expect(error.stderr).toMatch(/npm ENOENT/);
+    // A copy with a dated changelog, so the result does not depend on the repository's own CHANGELOG.md.
+    const copy = fs.mkdtempSync(path.join(os.tmpdir(), "rosql-release-check-"));
+    try {
+      fs.mkdirSync(path.join(copy, "scripts"));
+      fs.mkdirSync(path.join(copy, "src"));
+      for (const file of ["scripts/release-check.mjs", "scripts/check-release-version.mjs", "src/version.ts", "package.json"]) {
+        fs.copyFileSync(file, path.join(copy, file));
+      }
+      fs.writeFileSync(path.join(copy, "CHANGELOG.md"), `## [${version}] - 2026-01-01\n\n- A fix.\n`);
+      const error = fail([], { ...process.env, PATH: "" }, path.join(copy, "scripts/release-check.mjs"));
+      expect(error.stdout).toBe(`release-check v${version}\n`);
+      expect(error.stderr).toMatch(/npm ENOENT/);
+    } finally {
+      fs.rmSync(copy, { recursive: true, force: true });
+    }
   });
 
   it("rejects extra arguments", () => {

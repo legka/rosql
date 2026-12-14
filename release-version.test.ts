@@ -20,8 +20,13 @@ function writeChangelog(text: string): string {
 }
 
 describe("check-release-version", () => {
-  it("accepts the tag that matches src/version.ts, package.json, and CHANGELOG.md", () => {
-    expect(run(`v${version}`)).toBe("");
+  it("accepts the tag that matches src/version.ts, package.json, and a dated changelog section", () => {
+    const changelog = writeChangelog(`## [${version}] - 2026-01-01\n\n### Fixed\n\n- A fix.\n`);
+    try {
+      expect(run(`v${version}`, changelog)).toBe("");
+    } finally {
+      fs.rmSync(changelog, { force: true });
+    }
   });
 
   it("rejects a tag for a different version", () => {
@@ -37,10 +42,19 @@ describe("check-release-version", () => {
     }
   });
 
-  it("accepts a matching tag when the changelog section names that version", () => {
-    const changelog = writeChangelog(`## [${version}] - Unreleased\n`);
+  it("rejects a section that is not dated", () => {
+    const changelog = writeChangelog(`## [${version}] - Unreleased\n\n- A fix.\n`);
     try {
-      expect(run(`v${version}`, changelog)).toBe("");
+      expect(() => run(`v${version}`, changelog)).toThrow(/is not dated/);
+    } finally {
+      fs.rmSync(changelog, { force: true });
+    }
+  });
+
+  it("rejects a dated section with no entries before the next release", () => {
+    const changelog = writeChangelog(`## [${version}] - 2026-01-01\n\n### Fixed\n\n## [0.0.1] - 2025-01-01\n\n- Older entry.\n`);
+    try {
+      expect(() => run(`v${version}`, changelog)).toThrow(/has no entries/);
     } finally {
       fs.rmSync(changelog, { force: true });
     }
