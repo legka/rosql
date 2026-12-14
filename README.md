@@ -87,19 +87,8 @@ sandbox golden entry add copy \
 ```
 
 `node` is in the sandbox image and `~/.local/bin` is on `PATH`, so the copied
-file is directly runnable. Register it as a stdio MCP server in
-`~/.copilot/mcp-config.json`:
-
-```json
-{
-  "mcpServers": {
-    "mysql": {
-      "type": "local",
-      "command": "rosql-mcp"
-    }
-  }
-}
-```
+file is directly runnable. Register it as described in
+[Register with an MCP client](#register-with-an-mcp-client).
 
 ## Alternative: install via npm
 
@@ -216,33 +205,9 @@ FLUSH PRIVILEGES;
 
 Put that user on the profile, with `password_env` naming the variable that holds the password. This limits blast radius if credentials are ever leaked.
 
-## Usage with opencode
+## Register with an MCP client
 
-Add to your opencode config:
-
-```json
-{
-  "mcpServers": {
-    "mysql": {
-      "type": "local",
-      "command": ["rosql-mcp"]
-    }
-  }
-}
-```
-
-Or point directly at the built file:
-
-```json
-{
-  "mcpServers": {
-    "mysql": {
-      "type": "local",
-      "command": ["node", "/path/to/rosql-mcp/dist/server.cjs"]
-    }
-  }
-}
-```
+`rosql-mcp` is a stdio MCP server. It takes no arguments and needs no environment variables: profiles come from the config file. Register it in your MCP client as a local (stdio) server whose command is `rosql-mcp`, or `node /path/to/dist/server.cjs` when it is not on `PATH`. Name the server `rosql`. Each client documents its own config file format.
 
 ## Tools
 
@@ -251,10 +216,10 @@ Every tool except `list_profiles` takes an optional `connection` argument. Omit 
 On a Postgres profile (`dialect = postgres`), `show_databases` lists schemas, `show_tables` treats `database` as a schema name, and `show_create_table` requires `schema.table`. `run_select_query` requires `schema.table` there too. MySQL profiles still use `database.table`. Query limits are the `max_rows` and `timeout_ms` keys in the config file.
 
 - **list_profiles** — List the configured profiles: name, title, description, dialect, host, and which one is the default. Takes no arguments, opens no connection, and never returns a password, user, port, or database
-- **show_databases** — List all databases on the MySQL server
-- **show_tables** — List all tables in a specific database (requires `database`)
-- **show_create_table** — Show the CREATE TABLE statement for a specific table (requires `table`, supports `database.table` format)
-- **run_select_query** — Run a read-only SELECT query. Single statement only; all tables must be `database.table` (requires `sql`)
+- **show_databases** — List databases on a MySQL profile, or schemas on a Postgres profile
+- **show_tables** — List tables in a MySQL database or a Postgres schema (requires `database`)
+- **show_create_table** — Show the CREATE TABLE statement for a table (requires `table`: `table` or `database.table` on MySQL, `schema.table` on Postgres)
+- **run_select_query** — Run one read-only SELECT. Tables must be `database.table` on MySQL and `schema.table` on Postgres (requires `sql`)
 
 ## CLI
 
