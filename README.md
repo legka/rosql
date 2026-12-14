@@ -24,7 +24,7 @@ rosql version
 ### The one command
 
 ```bash
-git clone https://github.com/legka/mysql-mcp-server.git ~/rosql
+git clone https://github.com/legka/rosql.git ~/rosql
 cd ~/rosql
 scripts/install.sh          # or: npm run install:bin
 ```

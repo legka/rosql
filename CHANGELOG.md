@@ -58,6 +58,6 @@ Notable changes in the 3.0.x series. Releases before 3.0.0 are not listed.
 
 - Connection settings belong on the profile: `title`, `description`, `dialect`, `host`, `port`, `database`, `user`, the password sources, `password_key_env`, `ssl`, and `ssl_ca`. Those keys are rejected in `[common]`.
 
-[3.0.2]: https://github.com/legka/mysql-mcp-server/compare/v3.0.1...v3.0.2
-[3.0.1]: https://github.com/legka/mysql-mcp-server/compare/v3.0.0...v3.0.1
-[3.0.0]: https://github.com/legka/mysql-mcp-server/releases/tag/v3.0.0
+[3.0.2]: https://github.com/legka/rosql/compare/v3.0.1...v3.0.2
+[3.0.1]: https://github.com/legka/rosql/compare/v3.0.0...v3.0.1
+[3.0.0]: https://github.com/legka/rosql/releases/tag/v3.0.0
