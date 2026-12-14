@@ -160,10 +160,10 @@ describe.skipIf(!enabled)("live MySQL and Postgres", () => {
       {
         cwd: root,
         encoding: "utf8",
+        // ROSQL_CONFIG and an empty HOME keep a repo or home config out. No NODE_ENV=test: src/cli.ts skips main() under it.
         env: {
           PATH: process.env.PATH,
           HOME: home,
-          NODE_ENV: "test",
           ROSQL_CONFIG: process.env.ROSQL_CONFIG,
         },
       }
