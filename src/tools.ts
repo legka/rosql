@@ -5,8 +5,8 @@ import {
   type Tool,
 } from "@modelcontextprotocol/sdk/types.js";
 import { getPool, listProfiles } from "./pool.js";
-import { ConnectionConfigError, UnknownConnectionError } from "./config.js";
-import { validateDatabaseName, validateTableName, quoteIdentifier } from "./validation.js";
+import { ConnectionConfigError, UnknownProfileError } from "./config.js";
+import { parseQualifiedTable, validateSchemaName } from "./validation.js";
 import { validateSelectQuery } from "./query-validation.js";
 import { readPostgresExplain, validatePostgresSelectQuery } from "./postgres-query-validation.js";
 
@@ -16,117 +16,326 @@ type ToolResult = {
   isError?: boolean;
 };
 
-export const TOOL_DEFINITIONS: Tool[] = [
+/** A tool as rosql defines it. `summary` is the one-line text the CLI help shows; clients get the rest. */
+export interface RosqlTool {
+  name: string;
+  summary: string;
+  description: string;
+  inputSchema: {
+    type: "object";
+    properties: Record<string, { type: "string"; description: string }>;
+    required?: string[];
+    additionalProperties: false;
+  };
+}
+
+const PROFILE_ARGUMENT = {
+  type: "string" as const,
+  description: "Profile name from list_profiles. Omit it to use the default profile.",
+};
+
+/** The source of every tool name, argument, and description. The CLI builds its commands from this list. */
+export const TOOLS: RosqlTool[] = [
   {
     name: "list_profiles",
-    description: "List the configured connection profiles. Returns JSON: [{ name, title, description, dialect, host, default }]. Pass a name as the connection argument of the other tools; default: true marks the profile used when connection is omitted. Never returns a password. Opens no database connection.",
-    inputSchema: {
-      type: "object",
-      properties: {},
-    },
+    summary: "List the configured profiles",
+    description:
+      "List the configured profiles. Returns JSON: [{ name, title, description, dialect, host, default }]. " +
+      "Pass a name as the profile argument of the other tools; default: true marks the profile used when profile is omitted. " +
+      "Never returns a password, user, port, or database, and does not connect to a database.",
+    inputSchema: { type: "object", properties: {}, additionalProperties: false },
   },
   {
-    name: "show_databases",
-    description: "List databases on a MySQL connection, or schemas on a Postgres connection",
+    name: "list_schemas",
+    summary: "List the schemas",
+    description:
+      "List the schemas: the databases on a MySQL profile, the schemas on a Postgres profile. " +
+      "System schemas are left out. Returns JSON: [{ name }].",
+    inputSchema: { type: "object", properties: { profile: PROFILE_ARGUMENT }, additionalProperties: false },
+  },
+  {
+    name: "list_tables",
+    summary: "List the tables and views in a schema",
+    description:
+      "List the tables and views in one schema. Returns JSON: [{ name, type }]. " +
+      "type is table, view, materialized_view, or foreign_table; the last two occur only on Postgres. " +
+      "An unknown schema is an error.",
     inputSchema: {
       type: "object",
       properties: {
-        connection: { type: "string", description: "Connection profile name, as listed by list_profiles. Omit to use the default profile." },
+        profile: PROFILE_ARGUMENT,
+        schema: { type: "string", description: "Schema name: a MySQL database or a Postgres schema" },
       },
+      required: ["schema"],
+      additionalProperties: false,
     },
   },
   {
-    name: "show_tables",
-    description: "List all tables in a specific database",
+    name: "describe_table",
+    summary: "Describe a table's columns, keys, and indexes",
+    description:
+      "Describe one table or view. Returns JSON: { schema, table, columns: [{ name, type, nullable, default, comment }], " +
+      "primary_key: [column], indexes: [{ name, columns, unique }], foreign_keys: [{ name, columns, references: { table, columns } }] }. " +
+      "type is the dialect's own type text. indexes leaves out the primary key's index. " +
+      "Use the primary key and indexes to write a query that run_query accepts.",
     inputSchema: {
       type: "object",
       properties: {
-        connection: { type: "string", description: "Connection profile name, as listed by list_profiles. Omit to use the default profile." },
-        database: { type: "string", description: "MySQL database name, or Postgres schema name" },
-      },
-      required: ["database"],
-    },
-  },
-  {
-    name: "show_create_table",
-    description: "Show the CREATE TABLE statement for a specific table",
-    inputSchema: {
-      type: "object",
-      properties: {
-        connection: { type: "string", description: "Connection profile name, as listed by list_profiles. Omit to use the default profile." },
-        table: { type: "string", description: "Table name. MySQL accepts table or database.table. Postgres requires schema.table" },
+        profile: PROFILE_ARGUMENT,
+        table: { type: "string", description: "schema.table" },
       },
       required: ["table"],
+      additionalProperties: false,
     },
   },
   {
-    name: "run_select_query",
-    description: "Run a read-only SELECT query. Single statement only. MySQL tables must be database.table. Postgres tables must be schema.table. Returns JSON: { rows: Row[], meta: { rowCount, truncated, columns, explain } }. Check meta.truncated before treating results as complete; use meta.columns when rows is empty.",
+    name: "run_query",
+    summary: "Run one read-only SELECT",
+    description:
+      "Run one read-only SELECT. Write every table as schema.table; on MySQL the schema is the database. " +
+      "The server EXPLAINs the query first. A full table scan, or a plan estimated to examine more rows than the profile's max_explain_rows, " +
+      "is rejected unless the profile sets explain_mode = warn, so filter on primary key or indexed columns from describe_table. " +
+      "Returns JSON: { rows, meta: { rowCount, truncated, columns, explain } }. " +
+      "Check meta.truncated before treating rows as complete; meta.columns names the columns when rows is empty.",
     inputSchema: {
       type: "object",
       properties: {
-        connection: { type: "string", description: "Connection profile name, as listed by list_profiles. Omit to use the default profile." },
-        sql: { type: "string", description: "A single SELECT. MySQL: database.table. Postgres: schema.table" },
+        profile: PROFILE_ARGUMENT,
+        sql: { type: "string", description: "One SELECT with every table written schema.table" },
       },
       required: ["sql"],
+      additionalProperties: false,
     },
   },
 ];
 
-async function handleShowDatabases(db: ReturnType<typeof getPool>) {
+/** What clients receive from tools/list. */
+export const TOOL_DEFINITIONS: Tool[] = TOOLS.map(({ summary: _summary, ...tool }) => tool);
+
+/** Sent on initialize, so a client without the skill still knows how to use the tools. */
+export const SERVER_INSTRUCTIONS = [
+  "rosql gives read-only access to MySQL and Postgres.",
+  "",
+  "Words: a profile is a configured database login. A schema is a MySQL database or a Postgres schema. A table is always written schema.table.",
+  "",
+  "1. Call list_profiles. Pass a profile's name as the profile argument of the other tools, or omit it to use the profile marked default.",
+  "2. Call list_schemas, then list_tables for a schema, then describe_table for a table.",
+  "3. Call run_query with one SELECT, writing every table as schema.table.",
+  "",
+  "run_query EXPLAINs the query first. A full table scan, or a plan estimated to examine too many rows, is rejected unless the profile sets explain_mode = warn.",
+  "Filter on the primary key or indexed columns that describe_table reports. Check meta.truncated before treating rows as complete.",
+].join("\n");
+
+type Db = ReturnType<typeof getPool>;
+
+function jsonResult(value: unknown): ToolResult {
+  return { content: [{ type: "text" as const, text: JSON.stringify(value, null, 2) }] };
+}
+
+/** MySQL may return information_schema text as a Buffer. */
+function text(value: unknown): string | null {
+  if (value === null || value === undefined) return null;
+  return Buffer.isBuffer(value) ? value.toString("utf8") : String(value);
+}
+
+function stringArgument(args: Record<string, unknown> | undefined, name: string): string {
+  const value = args?.[name];
+  if (typeof value !== "string") throw new McpError(ErrorCode.InvalidParams, `${name} must be a string`);
+  return value;
+}
+
+const MYSQL_SYSTEM_SCHEMAS = "('information_schema', 'mysql', 'performance_schema', 'sys')";
+
+async function handleListSchemas(db: Db): Promise<ToolResult> {
   const sql = db.dialect === "postgres"
-    ? `SELECT nspname AS "schema" FROM pg_catalog.pg_namespace WHERE nspname NOT LIKE 'pg_toast%' AND nspname NOT LIKE 'pg_temp%' ORDER BY 1`
-    : "SHOW DATABASES";
+    ? `SELECT nspname AS name FROM pg_catalog.pg_namespace ` +
+      `WHERE nspname NOT IN ('information_schema', 'pg_catalog') AND nspname !~ '^pg_(toast|temp)' ORDER BY 1`
+    : `SELECT SCHEMA_NAME AS name FROM information_schema.SCHEMATA WHERE SCHEMA_NAME NOT IN ${MYSQL_SYSTEM_SCHEMAS} ORDER BY 1`;
   const [rows] = await db.query(sql);
-  return {
-    content: [{ type: "text" as const, text: JSON.stringify(rows, null, 2) }],
-  };
+  return jsonResult(rows.map((row) => ({ name: text(row.name) })));
 }
 
-async function handleShowTables(db: ReturnType<typeof getPool>, args: Record<string, unknown> | undefined) {
-  const database = args?.database;
-  if (typeof database !== "string") throw new McpError(ErrorCode.InvalidParams, "database must be a string");
-  const dbErr = validateDatabaseName(database);
-  if (dbErr) throw new McpError(ErrorCode.InvalidParams, dbErr);
-  const sql = db.dialect === "postgres"
-    ? `SELECT c.relname AS table_name FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = $1 AND c.relkind IN ('r', 'p', 'v', 'm', 'f') ORDER BY 1`
-    : `SHOW TABLES FROM ${db.escapeId(database)}`;
-  const [rows] = await db.query(sql, db.dialect === "postgres" ? [database] : undefined);
-  return {
-    content: [{ type: "text" as const, text: JSON.stringify(rows, null, 2) }],
-  };
+async function schemaExists(db: Db, schema: string): Promise<boolean> {
+  const [rows] = db.dialect === "postgres"
+    ? await db.query("SELECT 1 FROM pg_catalog.pg_namespace WHERE nspname = $1", [schema])
+    : await db.query("SELECT 1 FROM information_schema.SCHEMATA WHERE SCHEMA_NAME = ?", [schema]);
+  return rows.length > 0;
 }
 
-async function handleShowCreateTable(db: ReturnType<typeof getPool>, args: Record<string, unknown> | undefined) {
-  const table = args?.table;
-  if (typeof table !== "string") throw new McpError(ErrorCode.InvalidParams, "table must be a string");
-  const tblErr = validateTableName(table);
-  if (tblErr) throw new McpError(ErrorCode.InvalidParams, tblErr);
-  if (db.dialect === "postgres") {
-    const parts = table.split(".");
-    if (parts.length !== 2) {
-      throw new McpError(ErrorCode.InvalidParams, "Postgres table must be schema.table");
-    }
-    const [schema, relation] = parts;
-    const [rows] = await db.query(
-      `SELECT c.relname AS "Table", ` +
-      `'CREATE TABLE ' || quote_ident(n.nspname) || '.' || quote_ident(c.relname) || ' (' || ` +
-      `COALESCE((SELECT string_agg(quote_ident(a.attname) || ' ' || pg_catalog.format_type(a.atttypid, a.atttypmod) || CASE WHEN a.attnotnull THEN ' NOT NULL' ELSE '' END, ', ' ORDER BY a.attnum) FROM pg_catalog.pg_attribute a WHERE a.attrelid = c.oid AND a.attnum > 0 AND NOT a.attisdropped), '') || ` +
-      `COALESCE((SELECT ', ' || string_agg(pg_catalog.pg_get_constraintdef(con.oid), ', ' ORDER BY con.conname) FROM pg_catalog.pg_constraint con WHERE con.conrelid = c.oid), '') || ` +
-      `');' AS "Create Table" ` +
-      `FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace ` +
-      `WHERE n.nspname = $1 AND c.relname = $2`,
-      [schema, relation],
+const MYSQL_TABLE_TYPES: Record<string, string> = { "BASE TABLE": "table", VIEW: "view", "SYSTEM VIEW": "view" };
+const PG_TABLE_TYPES: Record<string, string> = { r: "table", p: "table", v: "view", m: "materialized_view", f: "foreign_table" };
+
+async function handleListTables(db: Db, args: Record<string, unknown> | undefined): Promise<ToolResult> {
+  const schema = stringArgument(args, "schema");
+  const schemaErr = validateSchemaName(schema);
+  if (schemaErr) throw new McpError(ErrorCode.InvalidParams, schemaErr);
+  const [rows] = db.dialect === "postgres"
+    ? await db.query(
+      `SELECT c.relname AS name, c.relkind AS kind FROM pg_catalog.pg_class c ` +
+      `JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace ` +
+      `WHERE n.nspname = $1 AND c.relkind IN ('r', 'p', 'v', 'm', 'f') ORDER BY 1`,
+      [schema],
+    )
+    : await db.query(
+      "SELECT TABLE_NAME AS name, TABLE_TYPE AS kind FROM information_schema.TABLES WHERE TABLE_SCHEMA = ? ORDER BY 1",
+      [schema],
     );
-    return {
-      content: [{ type: "text" as const, text: JSON.stringify(rows, null, 2) }],
-    };
+  if (rows.length === 0 && !(await schemaExists(db, schema))) {
+    throw new McpError(ErrorCode.InvalidParams, `Unknown schema "${schema}"`);
   }
-  const quoted = quoteIdentifier(table);
-  const [rows] = await db.query(`SHOW CREATE TABLE ${quoted}`);
+  const types = db.dialect === "postgres" ? PG_TABLE_TYPES : MYSQL_TABLE_TYPES;
+  return jsonResult(rows.map((row) => {
+    const kind = text(row.kind) ?? "";
+    return { name: text(row.name), type: types[kind] ?? "table" };
+  }));
+}
+
+interface Column { name: string; type: string; nullable: boolean; default: string | null; comment: string | null }
+interface Index { name: string; columns: string[]; unique: boolean }
+interface ForeignKey { name: string; columns: string[]; references: { table: string; columns: string[] } }
+interface TableDescription {
+  schema: string;
+  table: string;
+  columns: Column[];
+  primary_key: string[];
+  indexes: Index[];
+  foreign_keys: ForeignKey[];
+}
+
+/** Adds a row to the entry named `name`, creating the entry on first sight. Rows arrive in key order. */
+function groupBy<T>(rows: any[], key: (row: any) => string, make: (row: any) => T, add: (entry: T, row: any) => void): T[] {
+  const entries = new Map<string, T>();
+  for (const row of rows) {
+    const id = key(row);
+    let entry = entries.get(id);
+    if (!entry) {
+      entry = make(row);
+      entries.set(id, entry);
+    }
+    add(entry, row);
+  }
+  return [...entries.values()];
+}
+
+async function describeMysqlTable(db: Db, schema: string, table: string): Promise<TableDescription> {
+  const params = [schema, table];
+  const [columnRows] = await db.query(
+    "SELECT COLUMN_NAME AS name, COLUMN_TYPE AS type, IS_NULLABLE AS nullable, COLUMN_DEFAULT AS dflt, COLUMN_COMMENT AS comment " +
+    "FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = ? AND TABLE_NAME = ? ORDER BY ORDINAL_POSITION",
+    params,
+  );
+  const [indexRows] = await db.query(
+    "SELECT INDEX_NAME AS name, NON_UNIQUE AS non_unique, COLUMN_NAME AS col, EXPRESSION AS expr " +
+    "FROM information_schema.STATISTICS WHERE TABLE_SCHEMA = ? AND TABLE_NAME = ? ORDER BY INDEX_NAME, SEQ_IN_INDEX",
+    params,
+  );
+  const [foreignRows] = await db.query(
+    "SELECT CONSTRAINT_NAME AS name, COLUMN_NAME AS col, REFERENCED_TABLE_SCHEMA AS ref_schema, " +
+    "REFERENCED_TABLE_NAME AS ref_table, REFERENCED_COLUMN_NAME AS ref_col " +
+    "FROM information_schema.KEY_COLUMN_USAGE WHERE TABLE_SCHEMA = ? AND TABLE_NAME = ? AND REFERENCED_TABLE_NAME IS NOT NULL " +
+    "ORDER BY CONSTRAINT_NAME, ORDINAL_POSITION",
+    params,
+  );
+  const indexes = groupBy<Index>(
+    indexRows,
+    (row) => text(row.name) ?? "",
+    (row) => ({ name: text(row.name) ?? "", columns: [], unique: Number(row.non_unique) === 0 }),
+    (entry, row) => entry.columns.push(text(row.col) ?? text(row.expr) ?? ""),
+  );
   return {
-    content: [{ type: "text" as const, text: JSON.stringify(rows, null, 2) }],
+    schema,
+    table,
+    columns: columnRows.map((row) => ({
+      name: text(row.name) ?? "",
+      type: text(row.type) ?? "",
+      nullable: text(row.nullable) === "YES",
+      default: text(row.dflt),
+      comment: text(row.comment) || null,
+    })),
+    primary_key: indexes.find((index) => index.name === "PRIMARY")?.columns ?? [],
+    indexes: indexes.filter((index) => index.name !== "PRIMARY"),
+    foreign_keys: groupBy<ForeignKey>(
+      foreignRows,
+      (row) => text(row.name) ?? "",
+      (row) => ({
+        name: text(row.name) ?? "",
+        columns: [],
+        references: { table: `${text(row.ref_schema)}.${text(row.ref_table)}`, columns: [] },
+      }),
+      (entry, row) => {
+        entry.columns.push(text(row.col) ?? "");
+        entry.references.columns.push(text(row.ref_col) ?? "");
+      },
+    ),
   };
+}
+
+const PG_TABLE_JOIN =
+  "FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace ";
+
+async function describePostgresTable(db: Db, schema: string, table: string): Promise<TableDescription> {
+  const params = [schema, table];
+  const [columnRows] = await db.query(
+    "SELECT a.attname AS name, pg_catalog.format_type(a.atttypid, a.atttypmod) AS type, NOT a.attnotnull AS nullable, " +
+    "pg_catalog.pg_get_expr(d.adbin, d.adrelid) AS dflt, pg_catalog.col_description(c.oid, a.attnum) AS comment " +
+    PG_TABLE_JOIN +
+    "JOIN pg_catalog.pg_attribute a ON a.attrelid = c.oid AND a.attnum > 0 AND NOT a.attisdropped " +
+    "LEFT JOIN pg_catalog.pg_attrdef d ON d.adrelid = c.oid AND d.adnum = a.attnum " +
+    "WHERE n.nspname = $1 AND c.relname = $2 AND c.relkind IN ('r', 'p', 'v', 'm', 'f') ORDER BY a.attnum",
+    params,
+  );
+  const [indexRows] = await db.query(
+    "SELECT i.relname AS name, x.indisunique AS is_unique, x.indisprimary AS is_primary, " +
+    "ARRAY(SELECT pg_catalog.pg_get_indexdef(x.indexrelid, k, true) FROM generate_series(1, x.indnkeyatts) AS k ORDER BY k) AS columns " +
+    PG_TABLE_JOIN +
+    "JOIN pg_catalog.pg_index x ON x.indrelid = c.oid JOIN pg_catalog.pg_class i ON i.oid = x.indexrelid " +
+    "WHERE n.nspname = $1 AND c.relname = $2 ORDER BY i.relname",
+    params,
+  );
+  const columnNames = (key: string, rel: string) =>
+    `ARRAY(SELECT a.attname::text FROM unnest(con.${key}) WITH ORDINALITY AS u(attnum, ord) ` +
+    `JOIN pg_catalog.pg_attribute a ON a.attrelid = con.${rel} AND a.attnum = u.attnum ORDER BY u.ord)`;
+  const [foreignRows] = await db.query(
+    `SELECT con.conname AS name, ${columnNames("conkey", "conrelid")} AS columns, ` +
+    `rn.nspname AS ref_schema, rc.relname AS ref_table, ${columnNames("confkey", "confrelid")} AS ref_columns ` +
+    PG_TABLE_JOIN +
+    "JOIN pg_catalog.pg_constraint con ON con.conrelid = c.oid " +
+    "JOIN pg_catalog.pg_class rc ON rc.oid = con.confrelid JOIN pg_catalog.pg_namespace rn ON rn.oid = rc.relnamespace " +
+    "WHERE con.contype = 'f' AND n.nspname = $1 AND c.relname = $2 ORDER BY con.conname",
+    params,
+  );
+  const primary = indexRows.find((row) => row.is_primary);
+  return {
+    schema,
+    table,
+    columns: columnRows.map((row) => ({
+      name: String(row.name),
+      type: String(row.type),
+      nullable: Boolean(row.nullable),
+      default: text(row.dflt),
+      comment: text(row.comment),
+    })),
+    primary_key: primary ? (primary.columns as string[]) : [],
+    indexes: indexRows
+      .filter((row) => !row.is_primary)
+      .map((row) => ({ name: String(row.name), columns: row.columns as string[], unique: Boolean(row.is_unique) })),
+    foreign_keys: foreignRows.map((row) => ({
+      name: String(row.name),
+      columns: row.columns as string[],
+      references: { table: `${row.ref_schema}.${row.ref_table}`, columns: row.ref_columns as string[] },
+    })),
+  };
+}
+
+async function handleDescribeTable(db: Db, args: Record<string, unknown> | undefined): Promise<ToolResult> {
+  const name = stringArgument(args, "table");
+  const parsed = parseQualifiedTable(name);
+  if (typeof parsed === "string") throw new McpError(ErrorCode.InvalidParams, parsed);
+  const description = db.dialect === "postgres"
+    ? await describePostgresTable(db, parsed.schema, parsed.table)
+    : await describeMysqlTable(db, parsed.schema, parsed.table);
+  if (description.columns.length === 0) throw new McpError(ErrorCode.InvalidParams, `Unknown table "${name}"`);
+  return jsonResult(description);
 }
 
 function renderSelectEnvelope(
@@ -203,7 +412,7 @@ function renderSelectEnvelope(
 }
 
 async function runPostgresSelect(
-  db: ReturnType<typeof getPool>,
+  db: Db,
   sql: string,
   limits: {
     maxRows: number;
@@ -284,7 +493,7 @@ async function runPostgresSelect(
   }
 }
 
-async function handleRunSelectQuery(db: ReturnType<typeof getPool>, args: Record<string, unknown> | undefined) {
+async function handleRunQuery(db: Db, args: Record<string, unknown> | undefined): Promise<ToolResult> {
   const sql = args?.sql;
   if (typeof sql !== "string") {
     throw new McpError(ErrorCode.InvalidParams, "sql must be a string");
@@ -406,49 +615,55 @@ async function handleRunSelectQuery(db: ReturnType<typeof getPool>, args: Record
   }
 }
 
-function poolFor(args: Record<string, unknown> | undefined) {
-  const raw = args?.connection;
-  if (raw !== undefined && typeof raw !== "string") {
-    throw new McpError(ErrorCode.InvalidParams, "connection must be a string");
-  }
-  return withConfigErrors(() => getPool(raw));
-}
-
 /** A missing or invalid config file, or an unknown profile name, is the caller's parameter error. */
 function withConfigErrors<T>(read: () => T): T {
   try {
     return read();
   } catch (error: unknown) {
-    if (error instanceof ConnectionConfigError || error instanceof UnknownConnectionError) {
+    if (error instanceof ConnectionConfigError || error instanceof UnknownProfileError) {
       throw new McpError(ErrorCode.InvalidParams, error.message);
     }
     throw error;
   }
 }
 
-function handleListProfiles(): ToolResult {
-  const profiles = withConfigErrors(listProfiles);
-  return {
-    content: [{ type: "text" as const, text: JSON.stringify(profiles, null, 2) }],
-  };
+/** Rejects any argument the tool's input schema does not list, so a typo or an old name never falls back to a default. */
+function checkArguments(tool: RosqlTool, args: Record<string, unknown> | undefined) {
+  for (const key of Object.keys(args ?? {})) {
+    if (Object.prototype.hasOwnProperty.call(tool.inputSchema.properties, key)) continue;
+    if (key === "connection") {
+      throw new McpError(ErrorCode.InvalidParams, "Unknown argument connection. Use profile to choose a profile");
+    }
+    throw new McpError(ErrorCode.InvalidParams, `Unknown argument ${key} for ${tool.name}`);
+  }
+}
+
+function poolFor(args: Record<string, unknown> | undefined): Db {
+  const raw = args?.profile;
+  if (raw !== undefined && typeof raw !== "string") {
+    throw new McpError(ErrorCode.InvalidParams, "profile must be a string");
+  }
+  return withConfigErrors(() => getPool(raw));
 }
 
 export async function handleCallTool(request: CallToolRequest): Promise<ToolResult> {
+  const { name, arguments: args } = request.params;
+  const tool = TOOLS.find((item) => item.name === name);
+  if (!tool) throw new McpError(ErrorCode.MethodNotFound, `Unknown tool ${name}`);
+  checkArguments(tool, args);
   try {
-    // Before poolFor: list_profiles opens no pool and ignores `connection`.
-    if (request.params.name === "list_profiles") return handleListProfiles();
-    const db = poolFor(request.params.arguments);
-    switch (request.params.name) {
-      case "show_databases":
-        return await handleShowDatabases(db);
-      case "show_tables":
-        return await handleShowTables(db, request.params.arguments);
-      case "show_create_table":
-        return await handleShowCreateTable(db, request.params.arguments);
-      case "run_select_query":
-        return await handleRunSelectQuery(db, request.params.arguments);
+    // list_profiles reads the config only: no pool.
+    if (name === "list_profiles") return jsonResult(withConfigErrors(listProfiles));
+    const db = poolFor(args);
+    switch (name) {
+      case "list_schemas":
+        return await handleListSchemas(db);
+      case "list_tables":
+        return await handleListTables(db, args);
+      case "describe_table":
+        return await handleDescribeTable(db, args);
       default:
-        throw new McpError(ErrorCode.MethodNotFound, "Unknown tool");
+        return await handleRunQuery(db, args);
     }
   } catch (error: unknown) {
     if (error instanceof McpError) throw error;

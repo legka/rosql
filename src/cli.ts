@@ -1,73 +1,85 @@
 import { McpError } from "@modelcontextprotocol/sdk/types.js";
 import { loadProjectEnv } from "./env.js";
 import { encryptPassword, keyFromEnv, PASSWORD_KEY_ENV, PasswordCryptoError } from "./password-crypto.js";
-import { formatConfigHelp, loadRuntimeConfig, resolveConfigFile, summarizeProfiles, type RuntimeConfig } from "./profile-file.js";
+import { formatConfigHelp, resolveConfigFile } from "./profile-file.js";
 import { shutdown } from "./pool.js";
-import { handleCallTool } from "./tools.js";
+import { SKILL_TEXT } from "./skill-text.js";
+import { handleCallTool, TOOLS, type RosqlTool } from "./tools.js";
 import { VERSION } from "./version.js";
 
-const CONNECTION_FLAG = "--connection, -c   Profile name. Omit it to use the default profile.";
+type Group = "Explore and query" | "Setup" | "Other";
 
-export const CLI_USAGE = `Usage: rosql <command> [arguments] [--connection <name>]
+/** One `rosql` command. Tool commands are built from the tool list; the rest are listed below it. */
+interface CliCommand {
+  name: string;
+  group: Group;
+  summary: string;
+  /** What follows the command name in the usage line, such as `<schema>`. */
+  args: string;
+  /** Help text after the usage line. */
+  details: string;
+  /** Flag lines shown in this command's help. */
+  flags: string[];
+  tool?: RosqlTool;
+}
 
-Commands:
-  show-databases
-  show-tables <database>
-  show-create-table <table>
-  query <sql>
-  encrypt-password   Read a password from stdin and print a password_encrypted value
-  profiles           List profiles. Does not print passwords
-  version            Print the rosql version
-  help [command]     This page, or help for one command
+const PROFILE_FLAG = "--profile, -p <name>   Profile to use. Omit it to use the default profile.";
+const KEY_ENV_FLAG = "--key-env <name>       Environment variable holding the key. Default: ROSQL_KEY.";
 
---connection, -c   Profile name. Omit it to use the default profile.
---key-env <name>   For encrypt-password, environment variable holding the key. Default: ROSQL_KEY.
---help, -h         Help for one command: rosql <command> --help
---version, -V      Print the rosql version
---verbose, -v      Log the config file, profile, and pool open or close on stderr
+/** How a tool argument is written on the command line, when that differs from its name. */
+const PLACEHOLDERS: Record<string, string> = { table: "schema.table" };
+/** The tool argument a command may read from stdin instead of the command line. */
+const STDIN_ARGUMENTS: Record<string, string> = { run_query: "sql" };
 
-${formatConfigHelp()}
-`;
+/** The CLI command for a tool: the tool name with `-` for `_`. */
+export function commandName(toolName: string): string {
+  return toolName.replace(/_/g, "-");
+}
 
-const COMMAND_HELP: Record<string, string> = {
-  "show-databases": `Usage: rosql show-databases [--connection <name>]
+function wrap(text: string, width = 80): string {
+  const lines: string[] = [];
+  let line = "";
+  for (const word of text.split(/\s+/)) {
+    if (line && line.length + 1 + word.length > width) {
+      lines.push(line);
+      line = word;
+    } else {
+      line = line ? `${line} ${word}` : word;
+    }
+  }
+  if (line) lines.push(line);
+  return lines.join("\n");
+}
 
-List databases on a MySQL connection, or schemas on a Postgres connection.
+function toolCommand(tool: RosqlTool): CliCommand {
+  const stdinArgument = STDIN_ARGUMENTS[tool.name];
+  const args = (tool.inputSchema.required ?? [])
+    .map((arg) => {
+      const label = PLACEHOLDERS[arg] ?? arg;
+      return arg === stdinArgument ? `[${label}]` : `<${label}>`;
+    })
+    .join(" ");
+  const details = [wrap(tool.description)];
+  if (stdinArgument) {
+    details.push(wrap(
+      `With no ${stdinArgument} argument, or with -, the ${stdinArgument} is read from stdin, which avoids shell quoting. ` +
+      `Otherwise the remaining words are joined into one string.`,
+    ));
+    details.push(`  rosql run-query <<'SQL'\n  SELECT id FROM app.users WHERE id = 1\n  SQL`);
+  }
+  details.push(`MCP tool: ${tool.name}`);
+  return {
+    name: commandName(tool.name),
+    group: "Explore and query",
+    summary: tool.summary,
+    args,
+    details: details.join("\n\n"),
+    flags: "profile" in tool.inputSchema.properties ? [PROFILE_FLAG] : [],
+    tool,
+  };
+}
 
-${CONNECTION_FLAG}
-`,
-  "show-tables": `Usage: rosql show-tables <database> [--connection <name>]
-
-List tables in a MySQL database, or in a Postgres schema.
-
-${CONNECTION_FLAG}
-`,
-  "show-create-table": `Usage: rosql show-create-table <table> [--connection <name>]
-
-Show the CREATE TABLE statement for one table.
-MySQL accepts table or database.table. Postgres requires schema.table.
-
-${CONNECTION_FLAG}
-`,
-  query: `Usage: rosql query <sql> [--connection <name>]
-
-Run one read-only SELECT. Remaining words are joined into the SQL string.
-MySQL tables must be database.table. Postgres tables must be schema.table.
-
-${CONNECTION_FLAG}
-`,
-  version: `Usage: rosql version
-
-Print the rosql version.
-`,
-  profiles: `Usage: rosql profiles
-
-List each profile's name, title, dialect, and host.
-The default profile is marked. Passwords are not printed.
-`,
-  "encrypt-password": `Usage: rosql encrypt-password [--key-env <name>]
-
-Read a password from stdin and print a password_encrypted value.
+const ENCRYPT_PASSWORD_DETAILS = `Read a password from stdin and print a password_encrypted value.
 Create a 32-byte key with: openssl rand -base64 32
 This command does not create a key.
 Use printf so the password has no trailing newline:
@@ -78,20 +90,90 @@ Use printf so the password has no trailing newline:
 Put the printed v1: token on the profile as password_encrypted and remove any other password source.
 Keep the key permanently. The token cannot be decrypted without that same key, and the password cannot be recovered from the token.
 Store ROSQL_KEY where it is present whenever rosql or rosql-mcp starts:
-  - the process environment, such as the MCP client configuration
+  - the process environment, such as the MCP client's server settings
   - .env in the same directory as the config file
   - the file named by ROSQL_ENV
 Do not put the key in config.ini. A key already set in the process is kept; the .env file does not replace it.
---key-env names another variable; set password_key_env to that name on the profile and store that variable in one of the same places.
+--key-env names another variable; set password_key_env to that name on the profile and store that variable in one of the same places.`;
 
---key-env <name>   Environment variable holding the key. Default: ROSQL_KEY.
-`,
-};
+export const COMMANDS: CliCommand[] = [
+  ...TOOLS.map(toolCommand),
+  {
+    name: "encrypt-password",
+    group: "Setup",
+    summary: "Encrypt a password from stdin for password_encrypted",
+    args: "",
+    details: ENCRYPT_PASSWORD_DETAILS,
+    flags: [KEY_ENV_FLAG],
+  },
+  {
+    name: "print-skill",
+    group: "Setup",
+    summary: "Print the rosql skill for AI agents",
+    args: "",
+    details: `Print the rosql skill (SKILL.md) on stdout. It teaches an AI agent to use these commands and the MCP tools.
+Save it where your agent loads skills, for example:
 
-/** True when encrypt-password must read stdin. Help does not. */
-export function cliReadsStdin(argv: string[]): boolean {
-  const parsed = parseCliArgs(argv);
-  return parsed.ok && !parsed.invocation.help && parsed.invocation.command === "encrypt-password";
+  mkdir -p <skills-dir>/rosql
+  rosql print-skill > <skills-dir>/rosql/SKILL.md
+
+Run it again after upgrading rosql, so the skill matches the installed version.`,
+    flags: [],
+  },
+  {
+    name: "help",
+    group: "Other",
+    summary: "This page, help for one command, or the config file reference",
+    args: "[command|config]",
+    details: "Print this page, the help for one command, or, with config, the config file reference.",
+    flags: [],
+  },
+  {
+    name: "version",
+    group: "Other",
+    summary: "Print the rosql version",
+    args: "",
+    details: "Print the rosql version.",
+    flags: [],
+  },
+];
+
+function signature(command: CliCommand): string {
+  return command.args ? `${command.name} ${command.args}` : command.name;
+}
+
+function formatUsage(): string {
+  const width = Math.max(...COMMANDS.map((command) => signature(command).length)) + 3;
+  const groups: Group[] = ["Explore and query", "Setup", "Other"];
+  const sections = groups.map((group) => [
+    `${group}:`,
+    ...COMMANDS.filter((command) => command.group === group)
+      .map((command) => `  ${signature(command).padEnd(width)}${command.summary}`),
+  ].join("\n"));
+  return `Usage: rosql <command> [arguments] [--profile <name>]
+
+${sections.join("\n\n")}
+
+Flags:
+  ${PROFILE_FLAG}
+  --key-env <name>       For encrypt-password: environment variable holding the key. Default: ROSQL_KEY.
+  --verbose, -v          Log the config file, profile, and pool open or close on stderr.
+  --help, -h             Help for one command: rosql <command> --help
+  --version, -V          Print the rosql version.
+
+Explore and query commands print the tool's JSON result on stdout.
+Config file: ROSQL_CONFIG, otherwise ./.rosql/config.ini, otherwise ~/.rosql/config.ini.
+rosql help config describes the file and every parameter.
+`;
+}
+
+export const CLI_USAGE = formatUsage();
+
+function commandHelp(command: CliCommand): string {
+  const usesProfile = command.flags.includes(PROFILE_FLAG);
+  const usage = `Usage: rosql ${signature(command)}${usesProfile ? " [--profile <name>]" : ""}`;
+  const flags = command.flags.length > 0 ? `\n\n${command.flags.join("\n")}` : "";
+  return `${usage}\n\n${command.details}${flags}\n`;
 }
 
 export interface CliResult {
@@ -104,7 +186,7 @@ interface Invocation {
   help: boolean;
   command: string;
   positionals: string[];
-  connection?: string;
+  profile?: string;
   keyEnv?: string;
   verbose: boolean;
 }
@@ -113,9 +195,23 @@ function fail(message: string): CliResult {
   return { code: 2, stdout: "", stderr: `${message}\n${CLI_USAGE}` };
 }
 
+/** Reads `--name value` or `--name=value`. */
+function flagValue(argv: string[], i: number, long: string, short?: string): { value?: string; skip: number } | undefined {
+  const token = argv[i];
+  if (token === long || (short && token === short)) {
+    const value = argv[i + 1];
+    return { value: value && !value.startsWith("-") ? value : undefined, skip: 1 };
+  }
+  if (token.startsWith(`${long}=`)) {
+    const value = token.slice(long.length + 1);
+    return { value: value || undefined, skip: 0 };
+  }
+  return undefined;
+}
+
 export function parseCliArgs(argv: string[]): { ok: true; invocation: Invocation } | { ok: false; result: CliResult } {
   const positionals: string[] = [];
-  let connection: string | undefined;
+  let profile: string | undefined;
   let keyEnv: string | undefined;
   let help = false;
   let version = false;
@@ -135,30 +231,25 @@ export function parseCliArgs(argv: string[]): { ok: true; invocation: Invocation
       verbose = true;
       continue;
     }
-    if (token === "--connection" || token === "-c") {
-      const value = argv[i + 1];
-      if (!value || value.startsWith("-")) return { ok: false, result: fail("Missing value for --connection") };
-      connection = value;
-      i++;
+    if (token === "-") {
+      positionals.push(token);
       continue;
     }
-    if (token === "--key-env") {
-      const value = argv[i + 1];
-      if (!value || value.startsWith("-")) return { ok: false, result: fail("Missing value for --key-env") };
-      keyEnv = value;
-      i++;
+    if (flagValue(argv, i, "--connection", "-c")) {
+      return { ok: false, result: fail("--connection was renamed to --profile") };
+    }
+    const profileFlag = flagValue(argv, i, "--profile", "-p");
+    if (profileFlag) {
+      if (!profileFlag.value) return { ok: false, result: fail("Missing value for --profile") };
+      profile = profileFlag.value;
+      i += profileFlag.skip;
       continue;
     }
-    if (token.startsWith("--key-env=")) {
-      const value = token.slice("--key-env=".length);
-      if (!value) return { ok: false, result: fail("Missing value for --key-env") };
-      keyEnv = value;
-      continue;
-    }
-    if (token.startsWith("--connection=")) {
-      const value = token.slice("--connection=".length);
-      if (!value) return { ok: false, result: fail("Missing value for --connection") };
-      connection = value;
+    const keyEnvFlag = flagValue(argv, i, "--key-env");
+    if (keyEnvFlag) {
+      if (!keyEnvFlag.value) return { ok: false, result: fail("Missing value for --key-env") };
+      keyEnv = keyEnvFlag.value;
+      i += keyEnvFlag.skip;
       continue;
     }
     if (token.startsWith("-")) return { ok: false, result: fail(`Unknown flag ${token}`) };
@@ -170,26 +261,43 @@ export function parseCliArgs(argv: string[]): { ok: true; invocation: Invocation
     const topic = command === "help" || command === "" ? positionals[1] : command;
     return {
       ok: true,
-      invocation: { help: true, command: topic && topic !== "help" ? topic : "help", positionals: [], connection, keyEnv, verbose },
+      invocation: { help: true, command: topic && topic !== "help" ? topic : "help", positionals: [], profile, keyEnv, verbose },
     };
-  }
-  if (command === "profiles") {
-    if (positionals.length > 1) return { ok: false, result: fail("profiles takes no arguments") };
-    return { ok: true, invocation: { help: false, command: "profiles", positionals: [], connection, keyEnv, verbose } };
   }
   if (version || command === "version") {
     const extra = positionals.filter((word) => word !== "version");
     if (extra.length > 0) return { ok: false, result: fail("version takes no arguments") };
-    return { ok: true, invocation: { help: false, command: "version", positionals: [], connection, keyEnv, verbose } };
+    return { ok: true, invocation: { help: false, command: "version", positionals: [], profile, keyEnv, verbose } };
   }
-  return { ok: true, invocation: { help: false, command, positionals: positionals.slice(1), connection, keyEnv, verbose } };
+  return { ok: true, invocation: { help: false, command, positionals: positionals.slice(1), profile, keyEnv, verbose } };
 }
 
-function helpResult(command: string): CliResult {
-  if (command === "help") return { code: 0, stdout: CLI_USAGE, stderr: "" };
-  const text = COMMAND_HELP[command];
-  if (!text) return fail(`Unknown command ${command}`);
-  return { code: 0, stdout: text, stderr: "" };
+function findCommand(name: string): CliCommand | undefined {
+  return COMMANDS.find((command) => command.name === name);
+}
+
+/** True when the command takes its input from stdin. Help never does. */
+function readsStdin(invocation: Invocation): boolean {
+  if (invocation.help) return false;
+  if (invocation.command === "encrypt-password") return true;
+  const tool = findCommand(invocation.command)?.tool;
+  if (!tool || !STDIN_ARGUMENTS[tool.name]) return false;
+  const { positionals } = invocation;
+  return positionals.length === 0 || (positionals.length === 1 && positionals[0] === "-");
+}
+
+/** True when main() must read stdin before running the command. */
+export function cliReadsStdin(argv: string[]): boolean {
+  const parsed = parseCliArgs(argv);
+  return parsed.ok && readsStdin(parsed.invocation);
+}
+
+function helpResult(topic: string): CliResult {
+  if (topic === "help") return { code: 0, stdout: CLI_USAGE, stderr: "" };
+  if (topic === "config") return { code: 0, stdout: `${formatConfigHelp()}\n`, stderr: "" };
+  const command = findCommand(topic);
+  if (!command) return fail(`Unknown command or help topic ${topic}`);
+  return { code: 0, stdout: commandHelp(command), stderr: "" };
 }
 
 function encryptPasswordCommand(invocation: Invocation, stdin: string): CliResult {
@@ -206,76 +314,35 @@ function encryptPasswordCommand(invocation: Invocation, stdin: string): CliResul
   }
 }
 
-function formatProfiles(runtime: RuntimeConfig): string {
-  const rows = [
-    ["name", "title", "dialect", "host", "default"],
-    ...summarizeProfiles(runtime).map((profile) => [
-      profile.name,
-      profile.title ?? "",
-      profile.dialect,
-      profile.host,
-      profile.default ? "yes" : "",
-    ]),
-  ];
-  const widths = rows[0].map((_, index) => Math.max(...rows.map((row) => row[index].length)));
-  return rows.map((row) => row.map((cell, index) => cell.padEnd(widths[index])).join("  ").trimEnd()).join("\n") + "\n";
+/** Maps the command line onto the tool's arguments, or returns the usage error. */
+function toolArguments(command: CliCommand, invocation: Invocation, stdin: string | undefined): Record<string, unknown> | CliResult {
+  const tool = command.tool!;
+  const required = tool.inputSchema.required ?? [];
+  const stdinArgument = STDIN_ARGUMENTS[tool.name];
+  const args: Record<string, unknown> = {};
+  if (invocation.profile !== undefined) {
+    if (!("profile" in tool.inputSchema.properties)) return fail(`${command.name} does not take --profile`);
+    args.profile = invocation.profile;
+  }
+  if (stdinArgument) {
+    const value = readsStdin(invocation) ? (stdin ?? "").trim() : invocation.positionals.join(" ");
+    if (!value) return fail(`${command.name} requires ${stdinArgument} as an argument or on stdin`);
+    args[stdinArgument] = value;
+    return args;
+  }
+  if (invocation.positionals.length !== required.length) {
+    if (required.length === 0) return fail(`${command.name} takes no arguments`);
+    return fail(`${command.name} requires ${command.args}`);
+  }
+  required.forEach((name, index) => {
+    args[name] = invocation.positionals[index];
+  });
+  return args;
 }
 
-function profilesCommand(): CliResult {
+async function runTool(command: CliCommand, args: Record<string, unknown>): Promise<CliResult> {
   try {
-    return { code: 0, stdout: formatProfiles(loadRuntimeConfig()), stderr: "" };
-  } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
-    return { code: 1, stdout: "", stderr: `${message}\n` };
-  }
-}
-
-function toolRequest(name: string, args: Record<string, unknown>) {
-  return { method: "tools/call" as const, params: { name, arguments: args } };
-}
-
-export async function executeCli(argv: string[], options?: { stdin?: string }): Promise<CliResult> {
-  const parsed = parseCliArgs(argv);
-  if (parsed.ok === false) return parsed.result;
-  const { invocation } = parsed;
-  if (invocation.verbose) process.env.ROSQL_VERBOSE = "1";
-  if (invocation.help) return helpResult(invocation.command);
-  if (invocation.keyEnv && invocation.command !== "encrypt-password") {
-    return fail("--key-env is only valid with encrypt-password");
-  }
-  if (invocation.command === "version") {
-    return { code: 0, stdout: `rosql ${VERSION}\n`, stderr: "" };
-  }
-  if (invocation.command === "profiles") return profilesCommand();
-  if (invocation.command === "encrypt-password") {
-    return encryptPasswordCommand(invocation, options?.stdin ?? "");
-  }
-
-  const connection = invocation.connection === undefined ? {} : { connection: invocation.connection };
-  let request: ReturnType<typeof toolRequest>;
-  switch (invocation.command) {
-    case "show-databases":
-      if (invocation.positionals.length !== 0) return fail("show-databases takes no arguments");
-      request = toolRequest("show_databases", connection);
-      break;
-    case "show-tables":
-      if (invocation.positionals.length !== 1) return fail("show-tables requires <database>");
-      request = toolRequest("show_tables", { ...connection, database: invocation.positionals[0] });
-      break;
-    case "show-create-table":
-      if (invocation.positionals.length !== 1) return fail("show-create-table requires <table>");
-      request = toolRequest("show_create_table", { ...connection, table: invocation.positionals[0] });
-      break;
-    case "query":
-      if (invocation.positionals.length === 0) return fail("query requires <sql>");
-      request = toolRequest("run_select_query", { ...connection, sql: invocation.positionals.join(" ") });
-      break;
-    default:
-      return fail(invocation.command ? `Unknown command ${invocation.command}` : "Missing command");
-  }
-
-  try {
-    const result = await handleCallTool(request);
+    const result = await handleCallTool({ method: "tools/call", params: { name: command.tool!.name, arguments: args } });
     const text = result.content[0]?.text ?? "";
     if (result.isError) return { code: 1, stdout: "", stderr: `${text}\n` };
     return { code: 0, stdout: text.endsWith("\n") ? text : `${text}\n`, stderr: "" };
@@ -288,7 +355,32 @@ export async function executeCli(argv: string[], options?: { stdin?: string }): 
   }
 }
 
+export async function executeCli(argv: string[], options?: { stdin?: string }): Promise<CliResult> {
+  const parsed = parseCliArgs(argv);
+  if (parsed.ok === false) return parsed.result;
+  const { invocation } = parsed;
+  if (invocation.verbose) process.env.ROSQL_VERBOSE = "1";
+  if (invocation.help) return helpResult(invocation.command);
+  if (invocation.keyEnv && invocation.command !== "encrypt-password") {
+    return fail("--key-env is only valid with encrypt-password");
+  }
+  if (invocation.command === "version") return { code: 0, stdout: `rosql ${VERSION}\n`, stderr: "" };
+  if (invocation.command === "encrypt-password") return encryptPasswordCommand(invocation, options?.stdin ?? "");
+  if (invocation.command === "print-skill") {
+    if (invocation.positionals.length > 0 || invocation.profile !== undefined) return fail("print-skill takes no arguments");
+    return { code: 0, stdout: SKILL_TEXT, stderr: "" };
+  }
+
+  const command = findCommand(invocation.command);
+  if (!command?.tool) return fail(invocation.command ? `Unknown command ${invocation.command}` : "Missing command");
+  const args = toolArguments(command, invocation, options?.stdin);
+  if ("code" in args && "stderr" in args) return args as CliResult;
+  return runTool(command, args);
+}
+
 function readStdin(): Promise<string> {
+  // A terminal has no piped input: treat it as empty rather than wait for the user to type.
+  if (process.stdin.isTTY) return Promise.resolve("");
   return new Promise((resolve, reject) => {
     const chunks: Buffer[] = [];
     process.stdin.on("data", (chunk) => chunks.push(Buffer.from(chunk)));

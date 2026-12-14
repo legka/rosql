@@ -1,7 +1,7 @@
 import fs from "fs";
 import os from "os";
 import path from "path";
-import { chooseConfigFile, CONFIG_DIR, configHome, logVerbose, noteRetiredOverrides } from "./env.js";
+import { CONFIG_DIR, configHome, logVerbose } from "./env.js";
 import { decryptPassword, keyFromEnv, PASSWORD_KEY_ENV, PasswordCryptoError } from "./password-crypto.js";
 import {
   ConnectionConfigError,
@@ -30,7 +30,7 @@ export interface ConfigField {
 }
 
 export const CONFIG_FIELDS: ConfigField[] = [
-  { key: "default_profile", scope: "common", defaultText: "the profile named default, otherwise the only profile", description: "Profile used when --connection is omitted" },
+  { key: "default_profile", scope: "common", defaultText: "the profile named default, otherwise the only profile", description: "Profile used when a call omits the profile" },
   { key: "title", scope: "profile", defaultText: "none", description: "Human-readable name" },
   { key: "description", scope: "profile", defaultText: "none", description: "Human-readable description" },
   { key: "dialect", scope: "profile", defaultText: "mysql", description: "mysql or postgres (postgresql is accepted)" },
@@ -46,18 +46,26 @@ export const CONFIG_FIELDS: ConfigField[] = [
   { key: "ssl", scope: "profile", defaultText: "false", description: "true enables TLS" },
   { key: "ssl_ca", scope: "profile", defaultText: "none", description: "CA certificate file. Required when ssl is true and verification is on" },
   { key: "ssl_reject_unauthorized", scope: "profile", defaultText: "true", description: "false skips server certificate verification" },
-  { key: "connection_limit", scope: "both", defaultText: "3", description: "Max connections in the pool, capped at 100" },
+  { key: "max_connections", scope: "both", defaultText: "3", description: "Maximum connections in the pool, capped at 100" },
   { key: "idle_timeout_ms", scope: "both", defaultText: "300000", description: "Close an idle pool after this many milliseconds, minimum 10000, capped at 86400000" },
+  { key: "query_timeout_ms", scope: "both", defaultText: "30000", description: "Per-query timeout in milliseconds, capped at 300000" },
   { key: "max_rows", scope: "both", defaultText: "1000", description: "Maximum rows returned, capped at 100000" },
-  { key: "timeout_ms", scope: "both", defaultText: "30000", description: "Per-query timeout in milliseconds, capped at 300000" },
-  { key: "max_bytes", scope: "both", defaultText: "1048576", description: "Maximum JSON response size in bytes, capped at 10485760" },
-  { key: "max_length", scope: "both", defaultText: "16384", description: "Maximum SQL string length, capped at 1048576" },
+  { key: "max_result_bytes", scope: "both", defaultText: "1048576", description: "Maximum JSON result size in bytes, capped at 10485760" },
+  { key: "max_sql_length", scope: "both", defaultText: "16384", description: "Maximum SQL length in characters, capped at 1048576" },
   { key: "max_explain_rows", scope: "both", defaultText: "1000000", description: "Reject or warn when the plan estimates more rows, capped at 100000000" },
   { key: "explain_mode", scope: "both", defaultText: "reject", description: "reject or warn for a full scan or a plan over max_explain_rows" },
   { key: "max_offset", scope: "both", defaultText: "100000", description: "Maximum OFFSET, capped at 1000000" },
 ];
 
 const FIELD_BY_KEY = new Map(CONFIG_FIELDS.map((field) => [field.key, field]));
+
+/** Keys renamed in 3.1. An old key never loads; the message names the new one. */
+const RENAMED_KEYS: Record<string, string> = {
+  connection_limit: "max_connections",
+  timeout_ms: "query_timeout_ms",
+  max_bytes: "max_result_bytes",
+  max_length: "max_sql_length",
+};
 
 export interface RuntimeConfig {
   profiles: ConnectionProfile[];
@@ -134,6 +142,8 @@ function assertKnown(section: string, values: Record<string, string>) {
   const scope = section === "common" ? "common" : "profile";
   for (const key of Object.keys(values)) {
     const field = FIELD_BY_KEY.get(key);
+    const renamed = RENAMED_KEYS[key];
+    if (renamed) throw new ConnectionConfigError(`Setting "${key}" in [${section}] was renamed to ${renamed}`);
     if (!field || (field.scope !== "both" && field.scope !== scope)) {
       throw new ConnectionConfigError(`Unknown setting "${key}" in [${section}]`);
     }
@@ -153,9 +163,9 @@ function queryFrom(bag: Record<string, string | undefined>): QueryConfig {
   }
   return {
     maxRows: parseQueryMaxRows(bag.max_rows),
-    timeoutMs: parseQueryTimeoutMs(bag.timeout_ms),
-    maxBytes: parseQueryMaxBytes(bag.max_bytes),
-    maxLength: parseQueryMaxLength(bag.max_length),
+    timeoutMs: parseQueryTimeoutMs(bag.query_timeout_ms),
+    maxBytes: parseQueryMaxBytes(bag.max_result_bytes),
+    maxLength: parseQueryMaxLength(bag.max_sql_length),
     maxExplainRows: parseQueryMaxExplainRows(bag.max_explain_rows),
     explainMode: parseQueryExplainMode(bag.explain_mode),
     maxOffset: parseQueryMaxOffset(bag.max_offset),
@@ -240,7 +250,7 @@ function profileFromBag(name: string, bag: Record<string, string | undefined>, e
     database: dialect === "postgres" ? database || "postgres" : database,
     user: bag.user,
     password: passwordFrom(bag, env),
-    connectionLimit: parseConnectionLimit(bag.connection_limit),
+    connectionLimit: parseConnectionLimit(bag.max_connections),
     idleTimeoutMs: parseIdleTimeout(bag.idle_timeout_ms),
     query: queryFrom(bag),
     resolvedSsl: sslFrom(bag),
@@ -285,26 +295,19 @@ function explicitConfigPath(env: Record<string, string | undefined>, name: strin
   return value;
 }
 
-/** `ROSQL_CONFIG`, then `./.rosql/config.ini`, then the home files. */
+/** `ROSQL_CONFIG`, then `./.rosql/config.ini`, then `~/.rosql/config.ini`. Nothing else is searched. */
 export function resolveConfigFile(
   env: Record<string, string | undefined>,
   cwd = process.cwd(),
   home = os.homedir(),
 ): string | undefined {
-  noteRetiredOverrides(env);
   const explicit = explicitConfigPath(env, "ROSQL_CONFIG");
   if (explicit) return explicit;
   if (env.NODE_ENV === "test") return undefined;
-  const project = path.join(cwd, CONFIG_DIR, "config.ini");
-  if (fs.existsSync(project)) return project;
-  const primary = path.join(configHome(home), "config.ini");
-  const deprecated = [
-    path.join(home, ".mysql-mcp-server", "config.ini"),
-    path.join(home, ".mysql-schema-mcp-server", "config.ini"),
-  ];
-  const chosen = chooseConfigFile(primary, deprecated, (file) => fs.existsSync(file));
-  if (chosen?.warning) console.error(chosen.warning);
-  return chosen?.file;
+  for (const file of [path.join(cwd, CONFIG_DIR, "config.ini"), path.join(configHome(home), "config.ini")]) {
+    if (fs.existsSync(file)) return file;
+  }
+  return undefined;
 }
 
 export const MISSING_CONFIG_FILE = "No config file found. Add ./.rosql/config.ini or ~/.rosql/config.ini, or set ROSQL_CONFIG.";
@@ -322,15 +325,17 @@ export function loadRuntimeConfig(
 
 export function formatConfigHelp(): string {
   const lines = [
-    "A config file is required.",
-    "Config file: ./.rosql/config.ini when present, otherwise ~/.rosql/config.ini",
-    "Set ROSQL_CONFIG to use a different config file.",
+    "Config file reference",
+    "",
+    "A config file is required. ROSQL_CONFIG names it. Otherwise ./.rosql/config.ini is used",
+    "when it exists, otherwise ~/.rosql/config.ini.",
     "password_env reads ROSQL_ENV, or .env in the config file's directory.",
     "",
     "[common] is reserved. It holds default_profile and shared defaults.",
-    "Every other section is a profile. The section name is the connection id.",
-    "Connection settings belong on the profile. A profile replaces only the shared keys it sets.",
-    "Omit --connection to use default_profile.",
+    "Every other section is a profile. The section name is the profile name.",
+    "Login settings (dialect through ssl_reject_unauthorized below) belong on the profile.",
+    "A profile replaces only the shared keys it sets.",
+    "A call that omits the profile uses default_profile.",
     "",
     "Example:",
     "[common]",

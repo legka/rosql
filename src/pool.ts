@@ -2,7 +2,7 @@ import mysql from "mysql2/promise";
 import pg from "pg";
 import {
   IDLE_MAX,
-  UnknownConnectionError,
+  UnknownProfileError,
   type ConnectionProfile,
   type QueryConfig,
 } from "./config.js";
@@ -114,7 +114,7 @@ export function listProfiles(): ProfileSummary[] {
 export function scheduleIdleClose(name = "default") {
   const runtime = runtimeConfig();
   const profile = runtime.profiles.find((item) => item.name === name);
-  if (!profile) throw new UnknownConnectionError(name, runtime.profiles.map((item) => item.name));
+  if (!profile) throw new UnknownProfileError(name, runtime.profiles.map((item) => item.name));
   const timeout = idleTimeoutFor(profile);
   const slot = getSlot(name);
   if (slot.idleTimer) clearTimeout(slot.idleTimer);
@@ -173,7 +173,7 @@ export function getPool(name?: string): DbPool {
   const profiles = runtime.profiles;
   const profile = profiles.find((item) => item.name === key);
   if (!profile) {
-    throw new UnknownConnectionError(name ?? key, profiles.map((item) => item.name));
+    throw new UnknownProfileError(name ?? key, profiles.map((item) => item.name));
   }
   const slot = getSlot(key);
   logVerbose(`profile: ${profile.name} dialect=${profile.dialect} host=${profile.host}`);

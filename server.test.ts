@@ -31,72 +31,38 @@ password = testpass
 idle_timeout_ms = 30000
 `;
 
-describe("validateDatabaseName", () => {
-  let validateDatabaseName: (typeof import("./src/validation.js"))["validateDatabaseName"];
-  beforeAll(async () => { ({ validateDatabaseName } = await import("./src/validation.js")); });
+describe("validateSchemaName", () => {
+  let validateSchemaName: (typeof import("./src/validation.js"))["validateSchemaName"];
+  beforeAll(async () => { ({ validateSchemaName } = await import("./src/validation.js")); });
 
   it("accepts valid names", () => {
-    expect(validateDatabaseName("mydb")).toBeNull();
-    expect(validateDatabaseName("my_db")).toBeNull();
-    expect(validateDatabaseName("db123")).toBeNull();
-    expect(validateDatabaseName("A")).toBeNull();
-    expect(validateDatabaseName("a".repeat(64))).toBeNull();
+    for (const name of ["mydb", "my_db", "db123", "A", "a".repeat(64)]) expect(validateSchemaName(name)).toBeNull();
   });
 
-  it("rejects empty/undefined input", () => {
-    expect(validateDatabaseName("")).toBe("Database name required");
-    expect(validateDatabaseName(undefined as any)).toBe("Database name required");
-  });
-
-  it("rejects names that are too long", () => {
-    expect(validateDatabaseName("a".repeat(65))).toBe("Database name too long");
-  });
-
-  it("rejects names with special characters", () => {
-    expect(validateDatabaseName("my db")).toBe("Invalid database name");
-    expect(validateDatabaseName("my;db")).toBe("Invalid database name");
-    expect(validateDatabaseName("my`db")).toBe("Invalid database name");
-    expect(validateDatabaseName("my'db")).toBe("Invalid database name");
-    expect(validateDatabaseName("my\"db")).toBe("Invalid database name");
-    expect(validateDatabaseName("my-db")).toBe("Invalid database name");
-    expect(validateDatabaseName("my.db")).toBe("Invalid database name");
+  it("rejects empty, long, and special-character names", () => {
+    expect(validateSchemaName("")).toBe("Schema name required");
+    expect(validateSchemaName(undefined as any)).toBe("Schema name required");
+    expect(validateSchemaName("a".repeat(65))).toBe("Schema name too long");
+    for (const name of ["my db", "my;db", "my`db", "my'db", 'my"db', "my-db", "my.db"]) {
+      expect(validateSchemaName(name)).toBe("Invalid schema name");
+    }
   });
 });
 
-describe("validateTableName", () => {
-  let validateTableName: (typeof import("./src/validation.js"))["validateTableName"];
-  beforeAll(async () => { ({ validateTableName } = await import("./src/validation.js")); });
+describe("parseQualifiedTable", () => {
+  let parseQualifiedTable: (typeof import("./src/validation.js"))["parseQualifiedTable"];
+  beforeAll(async () => { ({ parseQualifiedTable } = await import("./src/validation.js")); });
 
-  it("accepts bare table names", () => {
-    expect(validateTableName("users")).toBeNull();
-    expect(validateTableName("my_table")).toBeNull();
-    expect(validateTableName("tbl")).toBeNull();
+  it("splits schema.table", () => {
+    expect(parseQualifiedTable("app.users")).toEqual({ schema: "app", table: "users" });
+    expect(parseQualifiedTable("a".repeat(64) + "." + "b".repeat(64))).toEqual({ schema: "a".repeat(64), table: "b".repeat(64) });
   });
 
-  it("accepts schema.table format", () => {
-    expect(validateTableName("mydb.users")).toBeNull();
-    expect(validateTableName("db1.tbl2")).toBeNull();
-    expect(validateTableName("a".repeat(63) + "." + "b".repeat(64))).toBeNull();
-  });
-
-  it("rejects empty/undefined input", () => {
-    expect(validateTableName("")).toBe("Table name required");
-    expect(validateTableName(undefined as any)).toBe("Table name required");
-  });
-
-  it("rejects names that are too long", () => {
-    expect(validateTableName("a".repeat(129))).toBe("Table name too long");
-  });
-
-  it("rejects names with special characters", () => {
-    expect(validateTableName("my table")).toBe("Invalid table name");
-    expect(validateTableName("my`table")).toBe("Invalid table name");
-    expect(validateTableName("my;table")).toBe("Invalid table name");
-    expect(validateTableName("mydb!users")).toBe("Invalid table name");
-  });
-
-  it("rejects tables with more than one dot", () => {
-    expect(validateTableName("a.b.c")).toBe("Invalid table name");
+  it("requires exactly schema.table", () => {
+    expect(parseQualifiedTable("")).toBe("Table name required");
+    for (const name of ["users", "a.b.c", "app.my table", "app.`x`", "my db.users", "app." + "b".repeat(65)]) {
+      expect(parseQualifiedTable(name)).toBe("Table must be schema.table");
+    }
   });
 });
 
@@ -171,9 +137,9 @@ describe("parseQueryLimits", () => {
     const mod = await import("./src/config.js");
     limits.push(
       { name: "max_rows", parse: mod.parseQueryMaxRows, fallback: 1000, cap: 100_000, sample: 500 },
-      { name: "timeout_ms", parse: mod.parseQueryTimeoutMs, fallback: 30_000, cap: 300_000, sample: 15_000 },
-      { name: "max_bytes", parse: mod.parseQueryMaxBytes, fallback: 1_048_576, cap: 10_485_760, sample: 2000 },
-      { name: "max_length", parse: mod.parseQueryMaxLength, fallback: 16_384, cap: 1_048_576, sample: 8192 },
+      { name: "query_timeout_ms", parse: mod.parseQueryTimeoutMs, fallback: 30_000, cap: 300_000, sample: 15_000 },
+      { name: "max_result_bytes", parse: mod.parseQueryMaxBytes, fallback: 1_048_576, cap: 10_485_760, sample: 2000 },
+      { name: "max_sql_length", parse: mod.parseQueryMaxLength, fallback: 16_384, cap: 1_048_576, sample: 8192 },
       { name: "max_explain_rows", parse: mod.parseQueryMaxExplainRows, fallback: 1_000_000, cap: 100_000_000, sample: 5000 },
       { name: "max_offset", parse: mod.parseQueryMaxOffset, fallback: 100_000, cap: 1_000_000, sample: 50_000 },
     );
@@ -426,103 +392,119 @@ describe("tool handler", () => {
     vi.doUnmock("mysql2/promise");
   });
 
-  it("show_databases returns serialised rows", async () => {
-    mockQuery.mockResolvedValue([[{ Database: "mydb" }], []]);
-    const result = await handleCallTool({
-      method: "tools/call",
-      params: { name: "show_databases" },
-    } as any);
-    expect(result.isError).toBeUndefined();
-    expect(result.content[0].text).toContain("mydb");
+  function call(name: string, args?: Record<string, unknown>) {
+    return handleCallTool({ method: "tools/call", params: { name, ...(args ? { arguments: args } : {}) } } as any);
+  }
+
+  it("list_schemas returns names without system schemas", async () => {
+    mockQuery.mockResolvedValue([[{ name: "app" }], []]);
+    const result = await call("list_schemas");
+    expect(JSON.parse(result.content[0].text)).toEqual([{ name: "app" }]);
+    const sql = mockQuery.mock.calls[0][0] as string;
+    expect(sql).toContain("information_schema.SCHEMATA");
+    expect(sql).toContain("'performance_schema'");
   });
 
-  it("show_tables queries correct SQL for valid database", async () => {
-    mockQuery.mockResolvedValue([[{ Tables_in_mydb: "users" }], []]);
-    const result = await handleCallTool({
-      method: "tools/call",
-      params: { name: "show_tables", arguments: { database: "mydb" } },
-    } as any);
-    expect(mockQuery).toHaveBeenCalledWith("SHOW TABLES FROM `mydb`");
-    expect(result.content[0].text).toContain("users");
+  it("list_tables maps table types and binds the schema", async () => {
+    mockQuery.mockResolvedValue([[{ name: "active_users", kind: "VIEW" }, { name: "users", kind: "BASE TABLE" }], []]);
+    const result = await call("list_tables", { schema: "app" });
+    expect(JSON.parse(result.content[0].text)).toEqual([
+      { name: "active_users", type: "view" },
+      { name: "users", type: "table" },
+    ]);
+    expect(mockQuery.mock.calls[0][0]).toContain("TABLE_SCHEMA = ?");
+    expect(mockQuery.mock.calls[0][1]).toEqual(["app"]);
   });
 
-  it("show_tables throws InvalidParams for invalid database name", async () => {
-    await expect(
-      handleCallTool({
-        method: "tools/call",
-        params: { name: "show_tables", arguments: { database: "" } },
-      } as any)
-    ).rejects.toThrow(McpError);
-    await expect(
-      handleCallTool({
-        method: "tools/call",
-        params: { name: "show_tables", arguments: { database: "bad name!" } },
-      } as any)
-    ).rejects.toMatchObject({ code: ErrorCode.InvalidParams });
+  it("list_tables fails on an unknown schema", async () => {
+    mockQuery.mockResolvedValue([[], []]);
+    await expect(call("list_tables", { schema: "missing" })).rejects.toMatchObject({
+      code: ErrorCode.InvalidParams,
+      message: expect.stringContaining('Unknown schema "missing"'),
+    });
   });
 
-  it("show_tables throws InvalidParams when arguments is absent", async () => {
-    await expect(
-      handleCallTool({
-        method: "tools/call",
-        params: { name: "show_tables" },
-      } as any)
-    ).rejects.toMatchObject({ code: ErrorCode.InvalidParams });
+  it("list_tables returns [] for an empty schema that exists", async () => {
+    mockQuery.mockResolvedValueOnce([[], []]).mockResolvedValueOnce([[{ 1: 1 }], []]);
+    const result = await call("list_tables", { schema: "empty" });
+    expect(JSON.parse(result.content[0].text)).toEqual([]);
   });
 
-  it("show_tables throws InvalidParams when database is not a string", async () => {
-    await expect(
-      handleCallTool({
-        method: "tools/call",
-        params: { name: "show_tables", arguments: { database: 42 } },
-      } as any)
-    ).rejects.toMatchObject({ code: ErrorCode.InvalidParams });
+  it("list_tables rejects an invalid, missing, or non-string schema", async () => {
+    await expect(call("list_tables", { schema: "" })).rejects.toMatchObject({ code: ErrorCode.InvalidParams });
+    await expect(call("list_tables", { schema: "bad name!" })).rejects.toMatchObject({ code: ErrorCode.InvalidParams });
+    await expect(call("list_tables")).rejects.toMatchObject({ code: ErrorCode.InvalidParams });
+    await expect(call("list_tables", { schema: 42 })).rejects.toMatchObject({ code: ErrorCode.InvalidParams });
+    expect(mockQuery).not.toHaveBeenCalled();
   });
 
-  it("show_create_table queries correct SQL for bare table name", async () => {
-    mockQuery.mockResolvedValue([[{ "Create Table": "CREATE TABLE users ()" }], []]);
-    const result = await handleCallTool({
-      method: "tools/call",
-      params: { name: "show_create_table", arguments: { table: "users" } },
-    } as any);
-    expect(mockQuery).toHaveBeenCalledWith("SHOW CREATE TABLE `users`");
-    expect(result.content[0].text).toContain("Create Table");
+  it("describe_table returns columns, keys, indexes, and foreign keys", async () => {
+    mockQuery
+      .mockResolvedValueOnce([[
+        { name: "id", type: "int", nullable: "NO", dflt: null, comment: "" },
+        { name: "number", type: "varchar(32)", nullable: "YES", dflt: null, comment: Buffer.from("order no") },
+        { name: "user_id", type: "int", nullable: "NO", dflt: "0", comment: "" },
+      ], []])
+      .mockResolvedValueOnce([[
+        { name: "PRIMARY", non_unique: 0, col: "id", expr: null },
+        { name: "orders_number", non_unique: 0, col: "number", expr: null },
+        { name: "orders_upper", non_unique: "1", col: null, expr: "upper(`number`)" },
+      ], []])
+      .mockResolvedValueOnce([[
+        { name: "orders_user", col: "user_id", ref_schema: "app", ref_table: "users", ref_col: "id" },
+      ], []]);
+    const result = await call("describe_table", { table: "app.orders" });
+    expect(JSON.parse(result.content[0].text)).toEqual({
+      schema: "app",
+      table: "orders",
+      columns: [
+        { name: "id", type: "int", nullable: false, default: null, comment: null },
+        { name: "number", type: "varchar(32)", nullable: true, default: null, comment: "order no" },
+        { name: "user_id", type: "int", nullable: false, default: "0", comment: null },
+      ],
+      primary_key: ["id"],
+      indexes: [
+        { name: "orders_number", columns: ["number"], unique: true },
+        { name: "orders_upper", columns: ["upper(`number`)"], unique: false },
+      ],
+      foreign_keys: [{ name: "orders_user", columns: ["user_id"], references: { table: "app.users", columns: ["id"] } }],
+    });
+    for (const [, params] of mockQuery.mock.calls) expect(params).toEqual(["app", "orders"]);
   });
 
-  it("show_create_table quotes both parts of database.table format", async () => {
-    mockQuery.mockResolvedValue([[{}], []]);
-    await handleCallTool({
-      method: "tools/call",
-      params: { name: "show_create_table", arguments: { table: "mydb.users" } },
-    } as any);
-    expect(mockQuery).toHaveBeenCalledWith("SHOW CREATE TABLE `mydb`.`users`");
+  it("describe_table fails on an unknown table", async () => {
+    mockQuery.mockResolvedValue([[], []]);
+    await expect(call("describe_table", { table: "app.missing" })).rejects.toMatchObject({
+      code: ErrorCode.InvalidParams,
+      message: expect.stringContaining('Unknown table "app.missing"'),
+    });
   });
 
-  it("show_create_table throws InvalidParams for invalid table name", async () => {
-    await expect(
-      handleCallTool({
-        method: "tools/call",
-        params: { name: "show_create_table", arguments: { table: "" } },
-      } as any)
-    ).rejects.toMatchObject({ code: ErrorCode.InvalidParams });
+  it("describe_table requires schema.table on MySQL too", async () => {
+    await expect(call("describe_table", { table: "users" })).rejects.toThrow(/schema\.table/);
+    await expect(call("describe_table")).rejects.toMatchObject({ code: ErrorCode.InvalidParams });
+    await expect(call("describe_table", { table: null })).rejects.toMatchObject({ code: ErrorCode.InvalidParams });
+    expect(mockQuery).not.toHaveBeenCalled();
   });
 
-  it("show_create_table throws InvalidParams when arguments is absent", async () => {
-    await expect(
-      handleCallTool({
-        method: "tools/call",
-        params: { name: "show_create_table" },
-      } as any)
-    ).rejects.toMatchObject({ code: ErrorCode.InvalidParams });
+  it("rejects an argument the tool does not list", async () => {
+    await expect(call("list_tables", { schema: "app", scheme: "app" })).rejects.toMatchObject({
+      code: ErrorCode.InvalidParams,
+      message: expect.stringContaining("scheme"),
+    });
+    await expect(call("list_schemas", { connection: "db1" })).rejects.toThrow(/Use profile/);
+    expect(mockQuery).not.toHaveBeenCalled();
   });
 
-  it("show_create_table throws InvalidParams when table is not a string", async () => {
-    await expect(
-      handleCallTool({
-        method: "tools/call",
-        params: { name: "show_create_table", arguments: { table: null } },
-      } as any)
-    ).rejects.toMatchObject({ code: ErrorCode.InvalidParams });
+  it("lists the five tools, each with a closed input schema", async () => {
+    const { TOOL_DEFINITIONS } = await import("./src/tools.js");
+    expect(TOOL_DEFINITIONS.map((tool) => tool.name)).toEqual([
+      "list_profiles", "list_schemas", "list_tables", "describe_table", "run_query",
+    ]);
+    for (const tool of TOOL_DEFINITIONS) {
+      expect(tool.inputSchema.additionalProperties).toBe(false);
+      expect(tool).not.toHaveProperty("summary");
+    }
   });
 
   it("unknown tool throws MethodNotFound", async () => {
@@ -538,7 +520,7 @@ describe("tool handler", () => {
     mockQuery.mockRejectedValue(new Error("connection refused"));
     const result = await handleCallTool({
       method: "tools/call",
-      params: { name: "show_databases" },
+      params: { name: "list_schemas" },
     } as any);
     expect(result.isError).toBe(true);
     expect(result.content[0].text).toBe("An internal database error occurred");
@@ -549,13 +531,13 @@ describe("tool handler", () => {
     mockQuery.mockRejectedValue(new Error("connection refused"));
     await handleCallTool({
       method: "tools/call",
-      params: { name: "show_databases" },
+      params: { name: "list_schemas" },
     } as any);
     expect(errSpy).toHaveBeenCalledWith("Database error:", "connection refused");
     expect(errSpy).not.toHaveBeenCalledWith("Database error:", expect.objectContaining({ message: expect.any(String) }));
   });
 
-  it("run_select_query runs happy path successfully", async () => {
+  it("run_query runs happy path successfully", async () => {
     mockQuery.mockImplementation(async (sqlOrObj) => {
       const sql = typeof sqlOrObj === "string" ? sqlOrObj : sqlOrObj.sql;
       if (sql.startsWith("EXPLAIN")) {
@@ -569,7 +551,7 @@ describe("tool handler", () => {
 
     const result = await handleCallTool({
       method: "tools/call",
-      params: { name: "run_select_query", arguments: { sql: "SELECT id, email FROM app.users" } },
+      params: { name: "run_query", arguments: { sql: "SELECT id, email FROM app.users" } },
     } as any);
 
     expect(result.isError).toBeUndefined();
@@ -582,43 +564,43 @@ describe("tool handler", () => {
     expect(parsed.meta.explain.preflight).toBe("ok");
   });
 
-  it("run_select_query rejects invalid query input", async () => {
+  it("run_query rejects invalid query input", async () => {
     await expect(
       handleCallTool({
         method: "tools/call",
-        params: { name: "run_select_query", arguments: { sql: "DELETE FROM app.users" } },
+        params: { name: "run_query", arguments: { sql: "DELETE FROM app.users" } },
       } as any)
     ).rejects.toMatchObject({ code: ErrorCode.InvalidParams });
   });
 
-  it("run_select_query throws InvalidParams when sql is not a string", async () => {
+  it("run_query throws InvalidParams when sql is not a string", async () => {
     await expect(
       handleCallTool({
         method: "tools/call",
-        params: { name: "run_select_query", arguments: { sql: 42 } },
+        params: { name: "run_query", arguments: { sql: 42 } },
       } as any)
     ).rejects.toMatchObject({ code: ErrorCode.InvalidParams });
   });
 
-  it("run_select_query throws InvalidParams when sql is missing", async () => {
+  it("run_query throws InvalidParams when sql is missing", async () => {
     await expect(
       handleCallTool({
         method: "tools/call",
-        params: { name: "run_select_query", arguments: {} },
+        params: { name: "run_query", arguments: {} },
       } as any)
     ).rejects.toMatchObject({ code: ErrorCode.InvalidParams });
   });
 
-  it("run_select_query rejects unqualified table at handler level", async () => {
+  it("run_query rejects unqualified table at handler level", async () => {
     await expect(
       handleCallTool({
         method: "tools/call",
-        params: { name: "run_select_query", arguments: { sql: "SELECT * FROM users" } },
+        params: { name: "run_query", arguments: { sql: "SELECT * FROM users" } },
       } as any)
     ).rejects.toMatchObject({ code: ErrorCode.InvalidParams });
   });
 
-  it("run_select_query rejects when EXPLAIN detects full table scan in reject mode", async () => {
+  it("run_query rejects when EXPLAIN detects full table scan in reject mode", async () => {
     mockQuery.mockImplementation(async (sqlOrObj) => {
       const sql = typeof sqlOrObj === "string" ? sqlOrObj : sqlOrObj.sql;
       if (sql.startsWith("EXPLAIN")) {
@@ -630,12 +612,12 @@ describe("tool handler", () => {
     await expect(
       handleCallTool({
         method: "tools/call",
-        params: { name: "run_select_query", arguments: { sql: "SELECT * FROM app.users" } },
+        params: { name: "run_query", arguments: { sql: "SELECT * FROM app.users" } },
       } as any)
     ).rejects.toMatchObject({ code: ErrorCode.InvalidParams });
   });
 
-  it("run_select_query warns instead of rejecting in warn mode", async () => {
+  it("run_query warns instead of rejecting in warn mode", async () => {
     useConfig(`${BASIC_PROFILE}explain_mode = warn\n`);
     mockQuery.mockImplementation(async (sqlOrObj) => {
       const sql = typeof sqlOrObj === "string" ? sqlOrObj : sqlOrObj.sql;
@@ -650,7 +632,7 @@ describe("tool handler", () => {
 
     const result = await handleCallTool({
       method: "tools/call",
-      params: { name: "run_select_query", arguments: { sql: "SELECT * FROM app.users" } },
+      params: { name: "run_query", arguments: { sql: "SELECT * FROM app.users" } },
     } as any);
 
     expect(result.isError).toBeUndefined();
@@ -659,7 +641,7 @@ describe("tool handler", () => {
     expect(parsed.meta.explain.warnings).toContain("full table scan detected");
   });
 
-  it("run_select_query sets truncated and row_limit when result matches maxRows", async () => {
+  it("run_query sets truncated and row_limit when result matches maxRows", async () => {
     useConfig(`${BASIC_PROFILE}max_rows = 2\n`);
     mockQuery.mockImplementation(async (sqlOrObj) => {
       const sql = typeof sqlOrObj === "string" ? sqlOrObj : sqlOrObj.sql;
@@ -674,7 +656,7 @@ describe("tool handler", () => {
 
     const result = await handleCallTool({
       method: "tools/call",
-      params: { name: "run_select_query", arguments: { sql: "SELECT id FROM app.users" } },
+      params: { name: "run_query", arguments: { sql: "SELECT id FROM app.users" } },
     } as any);
 
     const parsed = JSON.parse(result.content[0].text);
@@ -683,8 +665,8 @@ describe("tool handler", () => {
     expect(parsed.meta.rowCount).toBe(2);
   });
 
-  it("run_select_query truncates by byte limit", async () => {
-    useConfig(`${BASIC_PROFILE}max_bytes = 200\n`);
+  it("run_query truncates by byte limit", async () => {
+    useConfig(`${BASIC_PROFILE}max_result_bytes = 200\n`);
     mockQuery.mockImplementation(async (sqlOrObj) => {
       const sql = typeof sqlOrObj === "string" ? sqlOrObj : sqlOrObj.sql;
       if (sql.startsWith("EXPLAIN")) {
@@ -702,7 +684,7 @@ describe("tool handler", () => {
 
     const result = await handleCallTool({
       method: "tools/call",
-      params: { name: "run_select_query", arguments: { sql: "SELECT id, data FROM app.users" } },
+      params: { name: "run_query", arguments: { sql: "SELECT id, data FROM app.users" } },
     } as any);
 
     const parsed = JSON.parse(result.content[0].text);
@@ -712,8 +694,8 @@ describe("tool handler", () => {
     expect(Buffer.byteLength(result.content[0].text, "utf8")).toBeLessThanOrEqual(200);
   });
 
-  it("run_select_query enforces byte limit using UTF-8 byte length", async () => {
-    useConfig(`${BASIC_PROFILE}max_bytes = 230\n`);
+  it("run_query enforces byte limit using UTF-8 byte length", async () => {
+    useConfig(`${BASIC_PROFILE}max_result_bytes = 230\n`);
     mockQuery.mockImplementation(async (sqlOrObj) => {
       const sql = typeof sqlOrObj === "string" ? sqlOrObj : sqlOrObj.sql;
       if (sql.startsWith("EXPLAIN")) {
@@ -730,7 +712,7 @@ describe("tool handler", () => {
 
     const result = await handleCallTool({
       method: "tools/call",
-      params: { name: "run_select_query", arguments: { sql: "SELECT label FROM app.users" } },
+      params: { name: "run_query", arguments: { sql: "SELECT label FROM app.users" } },
     } as any);
 
     const parsed = JSON.parse(result.content[0].text);
@@ -739,8 +721,8 @@ describe("tool handler", () => {
     expect(Buffer.byteLength(result.content[0].text, "utf8")).toBeLessThanOrEqual(230);
   });
 
-  it("run_select_query throws InternalError when even 0 rows + metadata exceeds byte limit", async () => {
-    useConfig(`${BASIC_PROFILE}max_bytes = 50\n`);
+  it("run_query throws InternalError when even 0 rows + metadata exceeds byte limit", async () => {
+    useConfig(`${BASIC_PROFILE}max_result_bytes = 50\n`);
     mockQuery.mockImplementation(async (sqlOrObj) => {
       const sql = typeof sqlOrObj === "string" ? sqlOrObj : sqlOrObj.sql;
       if (sql.startsWith("EXPLAIN")) {
@@ -755,12 +737,12 @@ describe("tool handler", () => {
     await expect(
       handleCallTool({
         method: "tools/call",
-        params: { name: "run_select_query", arguments: { sql: "SELECT id FROM app.users" } },
+        params: { name: "run_query", arguments: { sql: "SELECT id FROM app.users" } },
       } as any)
     ).rejects.toThrow(/Response metadata size.*exceeds maximum allowed size/);
   });
 
-  it("run_select_query handles query timeout as isError", async () => {
+  it("run_query handles query timeout as isError", async () => {
     const errSpy = vi.spyOn(console, "error").mockImplementation(() => {});
     mockQuery.mockImplementation(async (sqlOrObj) => {
       const sql = typeof sqlOrObj === "string" ? sqlOrObj : sqlOrObj.sql;
@@ -775,15 +757,15 @@ describe("tool handler", () => {
 
     const result = await handleCallTool({
       method: "tools/call",
-      params: { name: "run_select_query", arguments: { sql: "SELECT * FROM app.users" } },
+      params: { name: "run_query", arguments: { sql: "SELECT * FROM app.users" } },
     } as any);
 
     expect(result.isError).toBe(true);
     expect(result.content[0].text).toBe("An internal database error occurred");
   });
 
-  it("run_select_query applies timeout to EXPLAIN preflight", async () => {
-    useConfig(`${BASIC_PROFILE}timeout_ms = 12345\n`);
+  it("run_query applies timeout to EXPLAIN preflight", async () => {
+    useConfig(`${BASIC_PROFILE}query_timeout_ms = 12345\n`);
     mockQuery.mockImplementation(async (sqlOrObj) => {
       const sql = typeof sqlOrObj === "string" ? sqlOrObj : sqlOrObj.sql;
       if (sql.startsWith("EXPLAIN")) {
@@ -797,7 +779,7 @@ describe("tool handler", () => {
 
     await handleCallTool({
       method: "tools/call",
-      params: { name: "run_select_query", arguments: { sql: "SELECT id FROM app.users" } },
+      params: { name: "run_query", arguments: { sql: "SELECT id FROM app.users" } },
     } as any);
 
     expect(mockQuery).toHaveBeenNthCalledWith(3, {
@@ -806,7 +788,7 @@ describe("tool handler", () => {
     });
   });
 
-  it("run_select_query executes correct lifecycle calls and order in happy path", async () => {
+  it("run_query executes correct lifecycle calls and order in happy path", async () => {
     mockQuery.mockImplementation(async (sqlOrObj) => {
       const sql = typeof sqlOrObj === "string" ? sqlOrObj : sqlOrObj.sql;
       if (sql.startsWith("EXPLAIN")) {
@@ -820,7 +802,7 @@ describe("tool handler", () => {
 
     await handleCallTool({
       method: "tools/call",
-      params: { name: "run_select_query", arguments: { sql: "SELECT id FROM app.users" } },
+      params: { name: "run_query", arguments: { sql: "SELECT id FROM app.users" } },
     } as any);
 
     expect(mockQuery).toHaveBeenNthCalledWith(1, "SET SESSION transaction_read_only = 1");
@@ -832,7 +814,7 @@ describe("tool handler", () => {
     expect(mockRelease).toHaveBeenCalledTimes(1);
   });
 
-  it("run_select_query executes ROLLBACK and releases connection on query failure", async () => {
+  it("run_query executes ROLLBACK and releases connection on query failure", async () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
     mockQuery.mockImplementation(async (sqlOrObj) => {
       const sql = typeof sqlOrObj === "string" ? sqlOrObj : sqlOrObj.sql;
@@ -847,7 +829,7 @@ describe("tool handler", () => {
 
     const result = await handleCallTool({
       method: "tools/call",
-      params: { name: "run_select_query", arguments: { sql: "SELECT id FROM app.users" } },
+      params: { name: "run_query", arguments: { sql: "SELECT id FROM app.users" } },
     } as any);
 
     expect(result.isError).toBe(true);
@@ -877,7 +859,7 @@ user = db1user
 idle_timeout_ms = 10000
 `;
 
-describe("named connection pools", () => {
+describe("named profile pools", () => {
   beforeEach(() => {
     vi.resetModules();
     vi.useFakeTimers();
@@ -953,7 +935,7 @@ describe("named connection pools", () => {
     expect(mod.listProfiles()).toHaveLength(2);
     fs.writeFileSync(process.env.ROSQL_CONFIG!, "[other]\nhost = other-host\n");
     expect(mod.listProfiles().map((profile) => profile.name)).toEqual(["default", "db1"]);
-    expect(() => mod.getPool("other")).toThrow(/Unknown connection "other"/);
+    expect(() => mod.getPool("other")).toThrow(/Unknown profile "other"/);
   });
 
   it("does not open a pool when no config file is present", async () => {
@@ -965,7 +947,7 @@ describe("named connection pools", () => {
   });
 });
 
-describe("tool connection argument", () => {
+describe("tool profile argument", () => {
   let createPool: ReturnType<typeof vi.fn>;
   let handleCallTool: (typeof import("./src/server.js"))["handleCallTool"];
 
@@ -987,39 +969,39 @@ describe("tool connection argument", () => {
     vi.doUnmock("mysql2/promise");
   });
 
-  it("uses the default profile when connection is omitted", async () => {
+  it("uses the default profile when profile is omitted", async () => {
     await handleCallTool({
       method: "tools/call",
-      params: { name: "show_databases" },
+      params: { name: "list_schemas" },
     } as any);
     expect(createPool).toHaveBeenCalledWith(expect.objectContaining({ host: "default-host" }));
   });
 
-  it("uses the named profile when connection is set", async () => {
+  it("uses the named profile when profile is set", async () => {
     await handleCallTool({
       method: "tools/call",
-      params: { name: "show_databases", arguments: { connection: "db1" } },
+      params: { name: "list_schemas", arguments: { profile: "db1" } },
     } as any);
     expect(createPool).toHaveBeenCalledWith(expect.objectContaining({ host: "db1-host", user: "db1user" }));
   });
 
-  it("rejects an unknown connection and lists known profiles", async () => {
+  it("rejects an unknown profile and lists known profiles", async () => {
     await expect(
       handleCallTool({
         method: "tools/call",
-        params: { name: "show_databases", arguments: { connection: "missing" } },
+        params: { name: "list_schemas", arguments: { profile: "missing" } },
       } as any)
-    ).rejects.toThrow(/Unknown connection "missing"[\s\S]*default, db1/);
+    ).rejects.toThrow(/Unknown profile "missing"[\s\S]*default, db1/);
     expect(createPool).not.toHaveBeenCalled();
   });
 
-  it("rejects a non-string connection", async () => {
+  it("rejects a non-string profile", async () => {
     await expect(
       handleCallTool({
         method: "tools/call",
-        params: { name: "show_databases", arguments: { connection: 1 } },
+        params: { name: "list_schemas", arguments: { profile: 1 } },
       } as any)
-    ).rejects.toThrow(/connection must be a string/);
+    ).rejects.toThrow(/profile must be a string/);
   });
 
   it("opens a pg pool for a postgres profile and does not call mysql.createPool", async () => {
@@ -1061,7 +1043,7 @@ describe("tool connection argument", () => {
     await expect(
       handleCallTool({
         method: "tools/call",
-        params: { name: "show_databases" },
+        params: { name: "list_schemas" },
       } as any)
     ).rejects.toThrow(/No config file found/);
     expect(createPool).not.toHaveBeenCalled();
@@ -1092,7 +1074,7 @@ describe("list_profiles tool", () => {
   it("is in the tool list with no arguments", async () => {
     const { TOOL_DEFINITIONS } = await import("./src/tools.js");
     const tool = TOOL_DEFINITIONS.find((item) => item.name === "list_profiles");
-    expect(tool?.inputSchema).toEqual({ type: "object", properties: {} });
+    expect(tool?.inputSchema).toEqual({ type: "object", properties: {}, additionalProperties: false });
   });
 
   it("returns every profile, marks the default, and opens no pool", async () => {
@@ -1125,12 +1107,12 @@ password = pg-secret
     expect(createPool).not.toHaveBeenCalled();
   });
 
-  it("ignores a connection argument of any type", async () => {
+  it("rejects any argument, profile included", async () => {
     useConfig(NAMED_PROFILES);
-    for (const connection of ["missing", 1]) {
-      const result = await callListProfiles({ connection });
-      expect(JSON.parse(result.content[0].text).map((profile: { name: string }) => profile.name)).toEqual(["default", "db1"]);
-    }
+    await expect(callListProfiles({ profile: "db1" })).rejects.toMatchObject({
+      code: ErrorCode.InvalidParams,
+      message: expect.stringContaining("profile"),
+    });
     expect(createPool).not.toHaveBeenCalled();
   });
 
@@ -1170,48 +1152,70 @@ describe("postgres tools", () => {
     vi.doUnmock("pg");
   });
 
-  it("lists schemas instead of running SHOW DATABASES", async () => {
-    const result = await handleCallTool({
-      method: "tools/call",
-      params: { name: "show_databases" },
-    } as any);
+  function call(name: string, args?: Record<string, unknown>) {
+    return handleCallTool({ method: "tools/call", params: { name, ...(args ? { arguments: args } : {}) } } as any);
+  }
+
+  it("list_schemas reads pg_namespace without system schemas", async () => {
+    query.mockResolvedValue({ rows: [{ name: "app" }, { name: "public" }], fields: [] });
+    const result = await call("list_schemas");
     const sql = query.mock.calls[0][0] as string;
     expect(sql).toContain("pg_catalog.pg_namespace");
-    expect(sql).not.toContain("SHOW DATABASES");
-    expect(result.content[0].text).toContain("app");
+    expect(sql).toContain("'pg_catalog'");
+    expect(JSON.parse(result.content[0].text)).toEqual([{ name: "app" }, { name: "public" }]);
   });
 
-  it("lists relations in the schema named by database", async () => {
-    query.mockResolvedValue({ rows: [{ table_name: "users" }], fields: [] });
-    await handleCallTool({
-      method: "tools/call",
-      params: { name: "show_tables", arguments: { database: "app" } },
-    } as any);
+  it("list_tables maps relkind and binds the schema", async () => {
+    query.mockResolvedValue({
+      rows: [
+        { name: "a", kind: "r" }, { name: "b", kind: "p" }, { name: "c", kind: "v" },
+        { name: "d", kind: "m" }, { name: "e", kind: "f" },
+      ],
+      fields: [],
+    });
+    const result = await call("list_tables", { schema: "app" });
+    expect(JSON.parse(result.content[0].text).map((row: { type: string }) => row.type)).toEqual([
+      "table", "table", "view", "materialized_view", "foreign_table",
+    ]);
     expect(query.mock.calls[0][0]).toContain("n.nspname = $1");
     expect(query.mock.calls[0][0]).not.toContain("'app'");
     expect(query.mock.calls[0][1]).toEqual(["app"]);
   });
 
-  it("binds schema and table for show_create_table", async () => {
-    query.mockResolvedValue({ rows: [{ "Create Table": "CREATE TABLE app.users ();" }], fields: [] });
-    await handleCallTool({
-      method: "tools/call",
-      params: { name: "show_create_table", arguments: { table: "app.users" } },
-    } as any);
-    const sql = query.mock.calls[0][0] as string;
-    expect(sql).toContain("n.nspname = $1 AND c.relname = $2");
-    expect(sql).not.toContain("'app'");
-    expect(sql).not.toContain("'users'");
-    expect(query.mock.calls[0][1]).toEqual(["app", "users"]);
+  it("describe_table binds schema and table and shapes the result", async () => {
+    query
+      .mockResolvedValueOnce({ rows: [
+        { name: "id", type: "integer", nullable: false, dflt: "nextval('app.orders_id_seq'::regclass)", comment: null },
+        { name: "number", type: "text", nullable: true, dflt: null, comment: "order no" },
+      ], fields: [] })
+      .mockResolvedValueOnce({ rows: [
+        { name: "orders_pkey", is_unique: true, is_primary: true, columns: ["id"] },
+        { name: "orders_lower", is_unique: false, is_primary: false, columns: ["lower(number)"] },
+      ], fields: [] })
+      .mockResolvedValueOnce({ rows: [
+        { name: "orders_user", columns: ["user_id"], ref_schema: "app", ref_table: "users", ref_columns: ["id"] },
+      ], fields: [] });
+    const result = await call("describe_table", { table: "app.orders" });
+    expect(JSON.parse(result.content[0].text)).toEqual({
+      schema: "app",
+      table: "orders",
+      columns: [
+        { name: "id", type: "integer", nullable: false, default: "nextval('app.orders_id_seq'::regclass)", comment: null },
+        { name: "number", type: "text", nullable: true, default: null, comment: "order no" },
+      ],
+      primary_key: ["id"],
+      indexes: [{ name: "orders_lower", columns: ["lower(number)"], unique: false }],
+      foreign_keys: [{ name: "orders_user", columns: ["user_id"], references: { table: "app.users", columns: ["id"] } }],
+    });
+    for (const [sql, params] of query.mock.calls) {
+      expect(sql).toContain("n.nspname = $1");
+      expect(sql).not.toContain("'orders'");
+      expect(params).toEqual(["app", "orders"]);
+    }
   });
 
-  it("requires schema.table for show_create_table", async () => {
-    await expect(
-      handleCallTool({
-        method: "tools/call",
-        params: { name: "show_create_table", arguments: { table: "users" } },
-      } as any)
-    ).rejects.toThrow(/schema\.table/);
+  it("describe_table requires schema.table", async () => {
+    await expect(call("describe_table", { table: "users" })).rejects.toThrow(/schema\.table/);
     expect(query).not.toHaveBeenCalled();
   });
 
@@ -1230,7 +1234,7 @@ describe("postgres tools", () => {
     });
     const result = await handleCallTool({
       method: "tools/call",
-      params: { name: "run_select_query", arguments: { sql: "SELECT id FROM app.users" } },
+      params: { name: "run_query", arguments: { sql: "SELECT id FROM app.users" } },
     } as any);
     const calls = connectQuery.mock.calls.map((call) => String(call[0]));
     expect(calls[0]).toBe("BEGIN READ ONLY");
@@ -1265,7 +1269,7 @@ describe("postgres tools", () => {
     });
     const result = await handleCallTool({
       method: "tools/call",
-      params: { name: "run_select_query", arguments: { sql: "SELECT id FROM app.users" } },
+      params: { name: "run_query", arguments: { sql: "SELECT id FROM app.users" } },
     } as any);
     const calls = connectQuery.mock.calls.map((call) => String(call[0]));
     expect(calls.indexOf("ROLLBACK TO SAVEPOINT rosql_preflight")).toBeGreaterThan(calls.indexOf("SAVEPOINT rosql_preflight"));

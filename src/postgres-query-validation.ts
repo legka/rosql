@@ -1,5 +1,5 @@
 import pkg from "node-sql-parser/build/postgresql.js";
-import { NAME_MAX, NAME_RE, validateDatabaseName } from "./validation.js";
+import { NAME_MAX, NAME_RE, validateSchemaName } from "./validation.js";
 import type { ValidateSelectQueryResult } from "./query-validation.js";
 
 const { Parser } = pkg;
@@ -309,7 +309,7 @@ export function validatePostgresSelectQuery(
     if (!schemaName) {
       return { ok: false, reason: "All table references must be fully qualified (schema.table)" };
     }
-    if (validateDatabaseName(schemaName) || tableName.length > NAME_MAX || !NAME_RE.test(tableName)) {
+    if (validateSchemaName(schemaName) || tableName.length > NAME_MAX || !NAME_RE.test(tableName)) {
       return { ok: false, reason: "All table references must be fully qualified (schema.table)" };
     }
   }

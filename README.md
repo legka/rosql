@@ -17,7 +17,7 @@ terminal command.
 ```bash
 rosql-mcp   # starts the stdio MCP server
 rosql help
-rosql show-tables --help
+rosql list-tables --help
 rosql version
 ```
 
@@ -68,9 +68,9 @@ echo "$PATH" | tr ':' '\n' | grep -q "$HOME/.local/bin" \
 
 ### Build details
 
-The default build emits **only** `dist/server.cjs` (no source map) so the
-single file is the whole artifact. Use `npm run build:sourcemap` if you want
-`dist/server.cjs.map` alongside it for debugging — but don't ship the bundle
+The default build emits **only** `dist/server.cjs` and `dist/cli.cjs` (no
+source maps), so each file is a whole artifact. Use `npm run build:sourcemap` if
+you want the `.map` files alongside them for debugging — but don't ship the bundle
 without its map then. The bundle is CommonJS (`--format=cjs`) even though the
 package is `"type": "module"`; esbuild's `--format=cjs` governs the output, so
 the shebang `node` invocation loads it correctly regardless of the package
@@ -123,12 +123,13 @@ overwrites the symlink and package directory. To uninstall:
 
 ## Configuration
 
-Profiles are read from `./.rosql/config.ini` when that file exists, otherwise from `~/.rosql/config.ini`. `[common]` holds `default_profile` and shared limits. Connection settings, including host, user, password, and TLS, belong on the profile. A profile replaces only the shared keys it sets. `rosql help` prints the layout and every parameter.
+Profiles are read from the file named by `ROSQL_CONFIG`, otherwise from `./.rosql/config.ini` when that file exists, otherwise from `~/.rosql/config.ini`. A missing file is an error. `[common]` holds `default_profile` and shared limits. Every other section is a profile, and the section name is the profile name. Login settings, including host, user, password, and TLS, belong on the profile. A profile replaces only the shared keys it sets. `rosql help config` prints the layout and every parameter.
 
 ```ini
 [common]
 default_profile = local
 max_rows = 1000
+query_timeout_ms = 30000
 
 [local]
 title = Local MySQL
@@ -150,11 +151,9 @@ password_env = PG1_PASSWORD
 max_rows = 100
 ```
 
-Set `ROSQL_CONFIG` to point at a different file. A missing file is an error. `MYSQL_HOST` and `MYSQL_CONNECTIONS` do not describe a database. `MYSQL_CONFIG` is retired.
-
 ## Environment
 
-`password_env` names an environment variable that holds a password. That variable is read from the process environment, then from `.env` in the same directory as the config file. Set `ROSQL_ENV` to use a different dotenv file. `MYSQL_ENV` is retired.
+`password_env` names an environment variable that holds a password. That variable is read from the process environment, then from `.env` in the same directory as the config file. Set `ROSQL_ENV` to use a different dotenv file.
 
 ```bash
 export ROSQL_ENV=/path/to/custom.env
@@ -184,7 +183,7 @@ password_encrypted = v1:...
 
 Keep that key permanently. The `v1:` token cannot be decrypted without the same key, and the password cannot be recovered from the token. Store `ROSQL_KEY` where it is present whenever `rosql` or `rosql-mcp` starts:
 
-- The process environment, such as the MCP client configuration.
+- The process environment, such as the MCP client's server settings.
 - `.env` in the same directory as the config file (`./.rosql/.env` or `~/.rosql/.env`).
 - The file named by `ROSQL_ENV`.
 
@@ -195,7 +194,7 @@ Do not put the key in `config.ini`. A `ROSQL_KEY` already set in the process is 
 
 ## Deployment: use a read-only MySQL account
 
-**A read-only account is required to use the `run_select_query` tool safely.** The server executes queries with whatever privileges the configured credentials hold. Create a dedicated account scoped strictly to `SELECT` and `SHOW VIEW` (no DML, no DDL, no administrative privileges):
+**A read-only account is required to use the `run_query` tool safely.** The server executes queries with whatever privileges the configured credentials hold. Create a dedicated account scoped strictly to `SELECT` and `SHOW VIEW` (no DML, no DDL, no administrative privileges):
 
 ```sql
 CREATE USER 'mcp_user'@'%' IDENTIFIED BY 'strong_password';
@@ -209,31 +208,47 @@ Put that user on the profile, with `password_env` naming the variable that holds
 
 `rosql-mcp` is a stdio MCP server. It takes no arguments and needs no environment variables: profiles come from the config file. Register it in your MCP client as a local (stdio) server whose command is `rosql-mcp`, or `node /path/to/dist/server.cjs` when it is not on `PATH`. Name the server `rosql`. Each client documents its own config file format.
 
-## Tools
+## Install the agent skill
 
-Every tool except `list_profiles` takes an optional `connection` argument. Omit it to use `default_profile`. Pass a section name, such as `"pg1"`, to use that profile. `list_profiles` returns the names you can pass.
-
-On a Postgres profile (`dialect = postgres`), `show_databases` lists schemas, `show_tables` treats `database` as a schema name, and `show_create_table` requires `schema.table`. `run_select_query` requires `schema.table` there too. MySQL profiles still use `database.table`. Query limits are the `max_rows` and `timeout_ms` keys in the config file.
-
-- **list_profiles** — List the configured profiles: name, title, description, dialect, host, and which one is the default. Takes no arguments, opens no connection, and never returns a password, user, port, or database
-- **show_databases** — List databases on a MySQL profile, or schemas on a Postgres profile
-- **show_tables** — List tables in a MySQL database or a Postgres schema (requires `database`)
-- **show_create_table** — Show the CREATE TABLE statement for a table (requires `table`: `table` or `database.table` on MySQL, `schema.table` on Postgres)
-- **run_select_query** — Run one read-only SELECT. Tables must be `database.table` on MySQL and `schema.table` on Postgres (requires `sql`)
-
-## CLI
-
-`rosql` runs the same tools as the MCP server and then exits. `--connection` selects a profile. Leave it off to use `default`.
+`rosql print-skill` prints a skill file (`SKILL.md`) that teaches an AI agent to use the `rosql` commands and the MCP tools. Save it where your agent loads skills, and run it again after upgrading:
 
 ```bash
-rosql show-databases
-rosql show-databases --connection pg1
-rosql show-tables app
-rosql show-create-table app.users
-rosql query 'SELECT id FROM app.users LIMIT 10'
+mkdir -p <skills-dir>/rosql
+rosql print-skill > <skills-dir>/rosql/SKILL.md
 ```
 
-On a Postgres profile, `show-tables` takes a schema name and `query` requires `schema.table`. Exit 0 prints the tool result on stdout. Exit 1 is a tool or parameter error on stderr. Exit 2 is a bad command line.
+The source is `skills/rosql/SKILL.md` in this repository.
+
+## Tools and commands
+
+Words used everywhere: a **profile** is a configured database login, a **schema** is a MySQL database or a Postgres schema, and a **table** is always written `schema.table`.
+
+Each MCP tool has a `rosql` command with the same name, `-` for `_`, that prints the tool's JSON result:
+
+| MCP tool | CLI | Returns |
+|---|---|---|
+| `list_profiles` | `rosql list-profiles` | `[{ name, title, description, dialect, host, default }]`. No password, user, port, or database. |
+| `list_schemas` | `rosql list-schemas` | `[{ name }]`, without system schemas |
+| `list_tables` | `rosql list-tables <schema>` | `[{ name, type }]`, type `table`, `view`, `materialized_view`, or `foreign_table` |
+| `describe_table` | `rosql describe-table <schema.table>` | `{ schema, table, columns, primary_key, indexes, foreign_keys }` |
+| `run_query` | `rosql run-query [sql]` | `{ rows, meta }` for one read-only SELECT |
+
+Every tool except `list_profiles` takes an optional `profile` argument; the CLI flag is `--profile <name>` or `-p <name>`. Omit it to use `default_profile`. A tool rejects an argument it does not list.
+
+`run_query` EXPLAINs the query first. With the default `explain_mode = reject`, a full table scan or a plan estimated above `max_explain_rows` is rejected; filter on the primary key or an index from `describe_table`. `meta.truncated` says whether `max_rows` or `max_result_bytes` cut the result.
+
+```bash
+rosql list-profiles
+rosql list-schemas -p pg1
+rosql list-tables app
+rosql describe-table app.users
+rosql run-query 'SELECT id FROM app.users WHERE id = 1'
+rosql run-query --profile pg1 <<'SQL'
+SELECT id, email FROM app.users WHERE email = 'ada@example.com'
+SQL
+```
+
+`run-query` reads the SQL from stdin when it has no SQL argument or the argument is `-`. Exit 0 prints the result on stdout. Exit 1 is a tool or parameter error on stderr. Exit 2 is a bad command line. `rosql help` lists the commands, `rosql <command> --help` describes one, and `rosql-mcp --help` explains the server.
 
 ## Development
 
@@ -267,13 +282,27 @@ git push origin v3.0.1
 
 The workflow stops before `npm ci` when the tag differs from `src/version.ts` and `package.json`, or when `CHANGELOG.md` has no dated `## [version] - YYYY-MM-DD` section with entries for it.
 
-## Upgrading to rosql
+## Upgrading to 3.1
 
-The MCP command is `rosql-mcp`. The terminal command is `rosql`. The config directory is `~/.rosql`.
+3.1 renames the tools, commands, arguments, and limit keys so that they all use one vocabulary. Old names fail with an error; none is accepted as an alias.
 
-```bash
-mv ~/.mysql-mcp-server ~/.rosql
-```
+| 3.0 | 3.1 |
+|---|---|
+| tool `show_databases`, command `show-databases` | `list_schemas`, `list-schemas` |
+| tool `show_tables` (`database`), command `show-tables` | `list_tables` (`schema`), `list-tables` |
+| tool `show_create_table`, command `show-create-table` | `describe_table`, `describe-table`, which returns JSON instead of `CREATE TABLE` text |
+| tool `run_select_query`, command `query` | `run_query`, `run-query` |
+| command `profiles` | `list-profiles`, which prints JSON |
+| argument `connection`, flag `--connection` / `-c` | `profile`, `--profile` / `-p` |
+| key `connection_limit` | `max_connections` |
+| key `timeout_ms` | `query_timeout_ms` |
+| key `max_bytes` | `max_result_bytes` |
+| key `max_length` | `max_sql_length` |
 
-`~/.mysql-mcp-server` and `~/.mysql-schema-mcp-server` are still read when `~/.rosql` does not have the file, and the program warns on stderr. Point MCP clients at `rosql-mcp` instead of `mysql-mcp-server`.
+Also changed:
 
+- A MySQL table must be written `schema.table` in `describe_table`, as it already had to be in queries.
+- `list_schemas` and `list_tables` return the same JSON shape on MySQL and Postgres.
+- `rosql help` no longer prints the config reference; `rosql help config` does.
+- `~/.mysql-mcp-server` and `~/.mysql-schema-mcp-server` are no longer read. Move the file to `~/.rosql/config.ini`.
+- Update MCP client permission rules that name the old tools, such as `mcp__rosql__show_tables`.

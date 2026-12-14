@@ -2,14 +2,14 @@
 export const IDLE_MAX = 86_400_000; // 24 h in ms
 const CONNECTION_LIMIT_MAX = 100;
 
-/** Parses MYSQL_IDLE_TIMEOUT_MS; defaults to 300 000 ms (5 min) for invalid input, minimum 10 000 ms (10s). */
+/** Parses idle_timeout_ms; defaults to 300 000 ms (5 min) for invalid input, minimum 10 000 ms (10s). */
 export function parseIdleTimeout(raw: string | undefined): number {
   const num = Number(raw);
   if (!Number.isFinite(num) || num <= 0) return 300_000;
   return Math.max(num, 10_000);
 }
 
-/** Parses MYSQL_CONNECTION_LIMIT; defaults to 3 for invalid input and caps at CONNECTION_LIMIT_MAX (100). */
+/** Parses max_connections; defaults to 3 for invalid input and caps at CONNECTION_LIMIT_MAX (100). */
 export function parseConnectionLimit(raw: string | undefined): number {
   const num = Number(raw);
   if (!Number.isFinite(num) || num <= 0) return 3;
@@ -91,10 +91,10 @@ export class ConnectionConfigError extends Error {
   }
 }
 
-export class UnknownConnectionError extends Error {
+export class UnknownProfileError extends Error {
   constructor(name: string, known: string[]) {
-    super(`Unknown connection "${name}". Known connections: ${known.join(", ")}`);
-    this.name = "UnknownConnectionError";
+    super(`Unknown profile "${name}". Known profiles: ${known.join(", ")}`);
+    this.name = "UnknownProfileError";
   }
 }
 

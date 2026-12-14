@@ -1,10 +1,10 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { ConnectionConfigError } from "./src/config.js";
 import { randomBytes } from "node:crypto";
-import { chooseConfigFile, loadProjectEnv } from "./src/env.js";
+import { loadProjectEnv } from "./src/env.js";
 import { encryptPassword, PASSWORD_KEY_ENV } from "./src/password-crypto.js";
 import { formatConfigHelp, loadRuntimeConfig, profilesFromIni, resolveConfigFile, summarizeProfiles } from "./src/profile-file.js";
 
@@ -12,7 +12,7 @@ const file = `
 [common]
 default_profile = local
 max_rows = 1000
-timeout_ms = 30000
+query_timeout_ms = 30000
 
 [local]
 title = Local MySQL
@@ -101,6 +101,22 @@ describe("profilesFromIni", () => {
     );
   });
 
+  it("fails on a renamed limit key and names the new key", () => {
+    const renamed = { connection_limit: "max_connections", timeout_ms: "query_timeout_ms", max_bytes: "max_result_bytes", max_length: "max_sql_length" };
+    for (const [old, next] of Object.entries(renamed)) {
+      expect(() => profilesFromIni(`[common]\n${old} = 5000\n\n[a]\nhost = h\n`)).toThrow(`"${old}" in [common] was renamed to ${next}`);
+      expect(() => profilesFromIni(`[a]\nhost = h\n${old} = 5000\n`)).toThrow(`was renamed to ${next}`);
+    }
+  });
+
+  it("reads the renamed limit keys", () => {
+    const [profile] = profilesFromIni(
+      "[a]\nhost = h\nmax_connections = 7\nquery_timeout_ms = 5000\nmax_result_bytes = 4096\nmax_sql_length = 2000\n",
+    ).profiles;
+    expect(profile.connectionLimit).toBe(7);
+    expect(profile.query).toMatchObject({ timeoutMs: 5000, maxBytes: 4096, maxLength: 2000 });
+  });
+
   it("requires default_profile when several profiles have no default name", () => {
     expect(() => profilesFromIni("[a]\nhost = h\n\n[b]\nhost = h\n")).toThrow("Set default_profile");
   });
@@ -129,23 +145,6 @@ describe("summarizeProfiles", () => {
     for (const summary of text) {
       expect(Object.keys(summary).sort()).toEqual(["default", "description", "dialect", "host", "name", "title"]);
     }
-  });
-});
-
-describe("chooseConfigFile", () => {
-  const primary = "/home/u/.rosql/config.ini";
-  const deprecated = ["/home/u/.mysql-mcp-server/config.ini", "/home/u/.mysql-schema-mcp-server/config.ini"];
-
-  it("prefers the rosql directory", () => {
-    const chosen = chooseConfigFile(primary, deprecated, (file) => file === primary || file === deprecated[0]);
-    expect(chosen).toEqual({ file: primary });
-  });
-
-  it("warns and uses the previous directory when rosql has no file", () => {
-    const chosen = chooseConfigFile(primary, deprecated, (file) => file === deprecated[0]);
-    expect(chosen?.file).toBe(deprecated[0]);
-    expect(chosen?.warning).toContain("~/.rosql".slice(2));
-    expect(chosen?.warning).toContain(primary);
   });
 });
 
@@ -196,7 +195,27 @@ describe("resolveConfigFile", () => {
     fs.rmSync(cwd, { recursive: true, force: true });
   });
 
-  it("ignores MYSQL_CONFIG", () => {
+  it("does not read the directories used before rosql", () => {
+    const cwd = fs.mkdtempSync(path.join(os.tmpdir(), "rosql-cwd-"));
+    const home = fs.mkdtempSync(path.join(os.tmpdir(), "rosql-home-"));
+    for (const dir of [".mysql-mcp-server", ".mysql-schema-mcp-server"]) {
+      fs.mkdirSync(path.join(home, dir));
+      fs.writeFileSync(path.join(home, dir, "config.ini"), "[local]\nhost = old\n");
+    }
+    const err = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      expect(resolveConfigFile({}, cwd, home)).toBeUndefined();
+      expect(() => loadRuntimeConfig({}, { cwd, home })).toThrow(ConnectionConfigError);
+      expect(err).not.toHaveBeenCalled();
+    } finally {
+      err.mockRestore();
+      fs.rmSync(cwd, { recursive: true, force: true });
+      fs.rmSync(home, { recursive: true, force: true });
+    }
+  });
+
+  it("ignores MYSQL_CONFIG without a warning", () => {
+    const err = vi.spyOn(console, "error").mockImplementation(() => {});
     const cwd = fs.mkdtempSync(path.join(os.tmpdir(), "rosql-cwd-"));
     const home = fs.mkdtempSync(path.join(os.tmpdir(), "rosql-home-"));
     const mysql = path.join(cwd, "other.ini");
@@ -204,6 +223,8 @@ describe("resolveConfigFile", () => {
     const project = writeIni(cwd, "project");
     expect(resolveConfigFile({ MYSQL_CONFIG: mysql }, cwd, home)).toBe(project);
     expect(loadRuntimeConfig({ MYSQL_CONFIG: mysql }, { cwd, home }).profiles[0].host).toBe("project");
+    expect(err).not.toHaveBeenCalled();
+    err.mockRestore();
     fs.rmSync(cwd, { recursive: true, force: true });
     fs.rmSync(home, { recursive: true, force: true });
   });
@@ -256,6 +277,9 @@ describe("resolveConfigFile", () => {
     const cwd = fs.mkdtempSync(path.join(os.tmpdir(), "rosql-cwd-"));
     const home = fs.mkdtempSync(path.join(os.tmpdir(), "rosql-home-"));
     expect(() => loadRuntimeConfig({}, { cwd, home })).toThrow("No config file found");
+    for (const text of ["./.rosql/config.ini", "~/.rosql/config.ini", "ROSQL_CONFIG"]) {
+      expect(() => loadRuntimeConfig({}, { cwd, home })).toThrow(text);
+    }
     fs.rmSync(cwd, { recursive: true, force: true });
     fs.rmSync(home, { recursive: true, force: true });
   });
@@ -285,7 +309,7 @@ describe("formatConfigHelp", () => {
     expect(help).toContain("title");
     expect(help).toContain("description");
     expect(help).toContain("max_rows");
-    expect(help).toContain("timeout_ms");
+    expect(help).toContain("query_timeout_ms");
     expect(help).toContain("explain_mode");
     expect(help).toContain("password_env");
     expect(help).toContain("password_base64");

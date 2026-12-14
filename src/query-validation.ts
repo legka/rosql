@@ -1,5 +1,5 @@
 import pkg from 'node-sql-parser/build/mysql.js';
-import { validateDatabaseName, validateTableName, NAME_RE, NAME_MAX } from './validation.js';
+import { validateSchemaName, NAME_RE, NAME_MAX } from "./validation.js";
 
 const { Parser } = pkg;
 const parser = new Parser();
@@ -357,14 +357,14 @@ function validateTableQualifications(ast: any, strippedSql: string): { ok: true 
     }
 
     if (!dbName) {
-      return { ok: false, reason: "All table references must be fully qualified (database.table)" };
+      return { ok: false, reason: "All table references must be fully qualified (schema.table)" };
     }
 
-    const dbErr = validateDatabaseName(dbName);
-    if (dbErr) return { ok: false, reason: "All table references must be fully qualified (database.table)" };
+    const dbErr = validateSchemaName(dbName);
+    if (dbErr) return { ok: false, reason: "All table references must be fully qualified (schema.table)" };
 
     if (tableName.length > NAME_MAX || !NAME_RE.test(tableName)) {
-      return { ok: false, reason: "All table references must be fully qualified (database.table)" };
+      return { ok: false, reason: "All table references must be fully qualified (schema.table)" };
     }
   }
 

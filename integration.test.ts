@@ -92,6 +92,11 @@ describe.skipIf(!enabled)("live MySQL and Postgres", () => {
       try {
         await conn.query("CREATE TABLE IF NOT EXISTS users (id INT NOT NULL PRIMARY KEY, name VARCHAR(64) NOT NULL)");
         await conn.query("INSERT INTO users (id, name) VALUES (1, 'ada') ON DUPLICATE KEY UPDATE name = 'ada'");
+        await conn.query(
+          "CREATE TABLE IF NOT EXISTS orders (id INT NOT NULL PRIMARY KEY, number VARCHAR(32) NOT NULL COMMENT 'order no', " +
+          "user_id INT NOT NULL, UNIQUE KEY orders_number (number), CONSTRAINT orders_user FOREIGN KEY (user_id) REFERENCES users (id))",
+        );
+        await conn.query("CREATE OR REPLACE VIEW active_users AS SELECT id, name FROM users");
         await conn.query("CREATE USER IF NOT EXISTS 'mcp'@'%' IDENTIFIED WITH mysql_native_password BY 'mcp-pass'");
         await conn.query("GRANT SELECT ON app.* TO 'mcp'@'%'");
         await conn.query("FLUSH PRIVILEGES");
@@ -109,6 +114,13 @@ describe.skipIf(!enabled)("live MySQL and Postgres", () => {
         await client.query("CREATE SCHEMA IF NOT EXISTS app");
         await client.query("CREATE TABLE IF NOT EXISTS app.users (id integer PRIMARY KEY, name text NOT NULL)");
         await client.query("INSERT INTO app.users (id, name) VALUES (1, 'ada') ON CONFLICT (id) DO UPDATE SET name = 'ada'");
+        await client.query(
+          "CREATE TABLE IF NOT EXISTS app.orders (id integer PRIMARY KEY, number text NOT NULL, user_id integer NOT NULL, " +
+          "CONSTRAINT orders_user FOREIGN KEY (user_id) REFERENCES app.users (id))",
+        );
+        await client.query("CREATE UNIQUE INDEX IF NOT EXISTS orders_number ON app.orders (number)");
+        await client.query("COMMENT ON COLUMN app.orders.number IS 'order no'");
+        await client.query("CREATE OR REPLACE VIEW app.active_users AS SELECT id, name FROM app.users");
         await client.query("DO $$ BEGIN CREATE USER mcp WITH PASSWORD 'mcp-pass'; EXCEPTION WHEN duplicate_object THEN NULL; END $$");
         await client.query("GRANT USAGE ON SCHEMA app TO mcp");
         await client.query("GRANT SELECT ON ALL TABLES IN SCHEMA app TO mcp");
@@ -121,8 +133,6 @@ describe.skipIf(!enabled)("live MySQL and Postgres", () => {
     const configFile = path.join(configDir, "config.ini");
     fs.writeFileSync(configFile, `[common]\ndefault_profile = default\n\n[default]\nhost = 127.0.0.1\nport = ${mysqlPort}\nuser = mcp\npassword = ${password}\ndialect = mysql\n\n[pg]\ndialect = postgres\nhost = 127.0.0.1\nport = ${pgPort}\nuser = mcp\npassword = ${password}\ndatabase = app\n`);
     process.env.NODE_ENV = "test";
-    delete process.env.MYSQL_CONFIG;
-    delete process.env.MYSQL_ENV;
     process.env.ROSQL_CONFIG = configFile;
     ({ handleCallTool } = await import("./src/tools.js"));
   }, 180_000);
@@ -147,25 +157,57 @@ describe.skipIf(!enabled)("live MySQL and Postgres", () => {
   });
 
   it("reads the MySQL fixture through the tools", async () => {
-    expect(await callTool("show_databases")).toContain("app");
-    expect(await callTool("show_tables", { database: "app" })).toContain("users");
-    expect(await callTool("show_create_table", { table: "app.users" })).toContain("CREATE TABLE");
-    expect(await callTool("run_select_query", { sql })).toContain("ada");
+    expect(JSON.parse(await callTool("list_schemas"))).toContainEqual({ name: "app" });
+    expect(await callTool("list_tables", { schema: "app" })).toContain("users");
+    expect(JSON.parse(await callTool("describe_table", { table: "app.users" })).primary_key).toEqual(["id"]);
+    expect(await callTool("run_query", { sql })).toContain("ada");
   });
 
   it("reads the Postgres fixture through the tools", async () => {
-    const connection = "pg";
-    expect(await callTool("show_databases", { connection })).toContain("app");
-    expect(await callTool("show_tables", { connection, database: "app" })).toContain("users");
-    expect(await callTool("show_create_table", { connection, table: "app.users" })).toContain("CREATE TABLE");
-    expect(await callTool("run_select_query", { connection, sql })).toContain("ada");
+    const profile = "pg";
+    expect(JSON.parse(await callTool("list_schemas", { profile }))).toContainEqual({ name: "app" });
+    expect(await callTool("list_tables", { profile, schema: "app" })).toContain("users");
+    expect(JSON.parse(await callTool("describe_table", { profile, table: "app.users" })).primary_key).toEqual(["id"]);
+    expect(await callTool("run_query", { profile, sql })).toContain("ada");
+  });
+
+  it("returns the same catalog shapes on both dialects", async () => {
+    const expected = [
+      { name: "active_users", type: "view" },
+      { name: "orders", type: "table" },
+      { name: "users", type: "table" },
+    ];
+    expect(JSON.parse(await callTool("list_tables", { schema: "app" }))).toEqual(expected);
+    expect(JSON.parse(await callTool("list_tables", { profile: "pg", schema: "app" }))).toEqual(expected);
+    for (const schemas of [await callTool("list_schemas"), await callTool("list_schemas", { profile: "pg" })]) {
+      for (const row of JSON.parse(schemas)) expect(Object.keys(row)).toEqual(["name"]);
+      expect(schemas).not.toMatch(/information_schema|pg_catalog|performance_schema/);
+    }
+  });
+
+  it("describes keys, indexes, and foreign keys on both dialects", async () => {
+    for (const args of [{}, { profile: "pg" }]) {
+      const described = JSON.parse(await callTool("describe_table", { ...args, table: "app.orders" }));
+      expect(described.schema).toBe("app");
+      expect(described.table).toBe("orders");
+      expect(described.columns.map((column: { name: string }) => column.name)).toEqual(["id", "number", "user_id"]);
+      expect(described.columns[1]).toMatchObject({ nullable: false, default: null, comment: "order no" });
+      expect(described.primary_key).toEqual(["id"]);
+      expect(described.indexes).toContainEqual({ name: "orders_number", columns: ["number"], unique: true });
+      expect(described.foreign_keys).toEqual([
+        { name: "orders_user", columns: ["user_id"], references: { table: "app.users", columns: ["id"] } },
+      ]);
+      const view = JSON.parse(await callTool("describe_table", { ...args, table: "app.active_users" }));
+      expect(view.columns.map((column: { name: string }) => column.name)).toEqual(["id", "name"]);
+      expect(view.primary_key).toEqual([]);
+    }
   });
 
   it("returns the fixture row from the CLI process", () => {
     const home = fs.mkdtempSync(path.join(os.tmpdir(), "mysql-mcp-cli-home-"));
     const result = spawnSync(
       path.join(root, "node_modules", ".bin", "tsx"),
-      ["src/cli.ts", "query", "--connection", "pg", sql],
+      ["src/cli.ts", "run-query", "--profile", "pg", sql],
       {
         cwd: root,
         encoding: "utf8",

@@ -70,8 +70,14 @@ describe("self-contained bundles", () => {
   it("copied CLI help exits 0 without a missing module", async () => {
     const result = await run(cliBin, ["help"], cleanEnv());
     expect(result.code).toBe(0);
-    expect(result.stdout).toContain("show-databases");
+    expect(result.stdout).toContain("list-schemas");
     assertNoMissingModule(result.stdout + result.stderr);
+  });
+
+  it("copied CLI prints the skill with no config file", async () => {
+    const result = await run(cliBin, ["print-skill"], cleanEnv());
+    expect(result.code).toBe(0);
+    expect(result.stdout).toBe(fs.readFileSync(path.join(root, "skills/rosql/SKILL.md"), "utf8"));
   });
 
   it("copied server answers initialize and leads with JSON", async () => {
@@ -110,12 +116,27 @@ describe("self-contained bundles", () => {
     assertNoMissingModule(stdout + stderr);
     expect(() => JSON.parse(line)).not.toThrow();
     expect(JSON.parse(line).result.serverInfo.name).toBe("rosql-mcp");
+    expect(JSON.parse(line).result.instructions).toContain("list_profiles");
+  });
+
+  it("copied server prints help and version without a config file and exits", async () => {
+    const pkg = JSON.parse(fs.readFileSync(path.join(root, "package.json"), "utf8")) as { version: string };
+    const help = await run(serverBin, ["--help"], cleanEnv());
+    expect(help.code).toBe(0);
+    expect(help.stdout).toContain("rosql help config");
+    expect(help.stdout).not.toContain("jsonrpc");
+    const version = await run(serverBin, ["-V"], cleanEnv());
+    expect(version.code).toBe(0);
+    expect(version.stdout).toBe(`rosql-mcp ${pkg.version}\n`);
+    const unknown = await run(serverBin, ["list-tables"], cleanEnv());
+    expect(unknown.code).toBe(2);
+    expect(unknown.stderr).toContain("Unknown argument");
   });
 
   it("copied CLI reaches mysql2 when the port is closed", async () => {
     const file = path.join(copyDir, "mysql.ini");
     fs.writeFileSync(file, "[default]\nhost = 127.0.0.1\nport = 1\nuser = nobody\npassword = x\n");
-    const result = await run(cliBin, ["show-databases"], cleanEnv({
+    const result = await run(cliBin, ["list-schemas"], cleanEnv({
       ROSQL_CONFIG: file,
     }));
     expect(result.code).toBe(1);
@@ -126,7 +147,7 @@ describe("self-contained bundles", () => {
   it("copied CLI reaches pg when the dialect is postgres", async () => {
     const file = path.join(copyDir, "pg.ini");
     fs.writeFileSync(file, "[default]\ndialect = postgres\nhost = 127.0.0.1\nport = 1\nuser = nobody\npassword = x\n");
-    const result = await run(cliBin, ["show-databases"], cleanEnv({
+    const result = await run(cliBin, ["list-schemas"], cleanEnv({
       ROSQL_CONFIG: file,
     }));
     expect(result.code).toBe(1);

@@ -1,7 +1,7 @@
 {
   "name": "rosql",
   "private": true,
-  "version": "3.0.2",
+  "version": "3.1.0",
   "type": "module",
   "bin": {
     "rosql-mcp": "./dist/server.cjs",
@@ -14,8 +14,9 @@
     "dev": "tsx src/server.ts",
     "build:server": "esbuild src/server.ts --bundle --platform=node --format=cjs --banner:js=\"#!/usr/bin/env node\" --outfile=dist/server.cjs",
     "build:cli": "esbuild src/cli.ts --bundle --platform=node --format=cjs --banner:js=\"#!/usr/bin/env node\" --outfile=dist/cli.cjs",
-    "build": "npm run build:server && npm run build:cli && npm run build:chmod",
-    "build:sourcemap": "esbuild src/server.ts --bundle --platform=node --format=cjs --sourcemap --banner:js=\"#!/usr/bin/env node\" --outfile=dist/server.cjs && esbuild src/cli.ts --bundle --platform=node --format=cjs --sourcemap --banner:js=\"#!/usr/bin/env node\" --outfile=dist/cli.cjs && npm run build:chmod",
+    "build:skill": "node scripts/embed-skill.mjs",
+    "build": "npm run build:skill && npm run build:server && npm run build:cli && npm run build:chmod",
+    "build:sourcemap": "npm run build:skill && esbuild src/server.ts --bundle --platform=node --format=cjs --sourcemap --banner:js=\"#!/usr/bin/env node\" --outfile=dist/server.cjs && esbuild src/cli.ts --bundle --platform=node --format=cjs --sourcemap --banner:js=\"#!/usr/bin/env node\" --outfile=dist/cli.cjs && npm run build:chmod",
     "build:chmod": "node -e \"require('fs').chmodSync('dist/server.cjs', 0o755); require('fs').chmodSync('dist/cli.cjs', 0o755)\"",
     "start": "node dist/server.cjs",
     "install:bin": "bash scripts/install.sh",

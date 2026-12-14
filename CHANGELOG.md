@@ -1,12 +1,34 @@
 # Changelog
 
-Notable changes in the 3.0.x series. Releases before 3.0.0 are not listed.
+Notable changes since 3.0.0. Releases before 3.0.0 are not listed.
 
-## [Unreleased]
+## [3.1.0] - Unreleased
+
+3.1 gives the tools, the commands, the arguments, and the limit keys one vocabulary: a **profile** is a configured database login, a **schema** is a MySQL database or a Postgres schema, and a **table** is always `schema.table`. Old names fail with an error and are not accepted as aliases. The README section "Upgrading to 3.1" has the full rename table.
+
+### Changed
+
+- MCP tools are `list_profiles`, `list_schemas` (was `show_databases`), `list_tables` (was `show_tables`), `describe_table` (replaces `show_create_table`), and `run_query` (was `run_select_query`).
+- Each tool has a `rosql` command with the same name, `-` for `_`: `list-profiles` (was `profiles`), `list-schemas`, `list-tables <schema>`, `describe-table <schema.table>`, and `run-query [sql]` (was `query`). Every tool command prints the tool's JSON, `list-profiles` included.
+- The profile argument is `profile`, and the CLI flag is `--profile` / `-p`. `connection`, `--connection`, and `-c` fail with a message naming the new name.
+- `list_tables` takes `schema` instead of `database` and returns `[{ name, type }]`. `list_schemas` returns `[{ name }]` and leaves out system schemas. Both have the same shape on MySQL and Postgres. An unknown schema is an error.
+- `describe_table` returns columns, primary key, indexes, and foreign keys as JSON on both dialects. It requires `schema.table` on MySQL too.
+- Every tool rejects an argument its input schema does not list.
+- The limit keys are `max_connections` (was `connection_limit`), `query_timeout_ms` (was `timeout_ms`), `max_result_bytes` (was `max_bytes`), and `max_sql_length` (was `max_length`). An old key fails with a message naming the new key.
+- `rosql help` groups the commands with a one-line summary each. The config reference moved to `rosql help config`. Each command's help names its MCP tool.
+- Error messages say `Unknown profile` and `schema.table`.
 
 ### Added
 
-- The `list_profiles` MCP tool returns each profile's name, title, description, dialect, and host as JSON, and marks the default profile. It takes no arguments, opens no pool, and does not return a password, user, port, or database. The other tools' `connection` description points to it.
+- `list_profiles` returns each profile's name, title, description, dialect, and host, and marks the default profile. It takes no arguments, does not connect to a database, and does not return a password, user, port, or database.
+- The MCP server sends instructions on `initialize`: the vocabulary, the order in which to call the tools, the `schema.table` rule, and the full-scan policy.
+- `rosql run-query` reads the SQL from stdin when it has no SQL argument or the argument is `-`.
+- `rosql print-skill` prints the agent skill, now kept at `skills/rosql/SKILL.md`, from the bundled CLI.
+- `rosql-mcp --help` and `--version` print and exit. Any other argument exits 2.
+
+### Removed
+
+- `~/.mysql-mcp-server` and `~/.mysql-schema-mcp-server` are no longer read, and the warnings for `MYSQL_CONFIG` and `MYSQL_ENV` are gone.
 
 ## [3.0.2] - 2026-12-14
 
@@ -64,6 +86,7 @@ Notable changes in the 3.0.x series. Releases before 3.0.0 are not listed.
 
 - Connection settings belong on the profile: `title`, `description`, `dialect`, `host`, `port`, `database`, `user`, the password sources, `password_key_env`, `ssl`, and `ssl_ca`. Those keys are rejected in `[common]`.
 
+[3.1.0]: https://github.com/legka/rosql/compare/v3.0.2...v3.1.0
 [3.0.2]: https://github.com/legka/rosql/compare/v3.0.1...v3.0.2
 [3.0.1]: https://github.com/legka/rosql/compare/v3.0.0...v3.0.1
 [3.0.0]: https://github.com/legka/rosql/releases/tag/v3.0.0
