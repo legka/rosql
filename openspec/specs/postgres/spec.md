@@ -14,7 +14,7 @@ A profile SHALL read `dialect` from the config file. Unset SHALL mean `mysql`. T
 - **THEN** the server uses the MySQL driver and MySQL statements
 
 #### Scenario: Named Postgres profile
-- **WHEN** section `pg1` sets `dialect` to `postgres` and the call sets `connection` to `pg1`
+- **WHEN** section `pg1` sets `dialect` to `postgres` and the call sets `profile` to `pg1`
 - **THEN** the server uses the Postgres driver for that profile only
 
 #### Scenario: Bad dialect
@@ -32,23 +32,8 @@ A Postgres profile SHALL default the port to 5432 and the database name to `post
 - **WHEN** section `pg1` sets `port` to `5433` and `database` to `app`
 - **THEN** the pg1 pool uses that port and database
 
-### Requirement: Postgres catalog tools
-On a Postgres profile, `show_databases` SHALL list schemas and SHALL omit `pg_toast` and `pg_temp` schemas. `show_tables` SHALL treat `database` as a schema name and list relations in that schema. `show_create_table` SHALL require `schema.table` and SHALL return a reconstructed `CREATE TABLE` statement for that relation.
-
-#### Scenario: List schemas
-- **WHEN** a client calls `show_databases` on a Postgres profile
-- **THEN** the server queries `pg_catalog` for schema names and does not run `SHOW DATABASES`
-
-#### Scenario: List tables in a schema
-- **WHEN** a client calls `show_tables` with `database` set to `app` on a Postgres profile
-- **THEN** the server lists relations in schema `app`
-
-#### Scenario: Create table requires a schema
-- **WHEN** a client calls `show_create_table` on a Postgres profile with `table` set to `users`
-- **THEN** the call fails as an invalid parameter asking for `schema.table`
-
 ### Requirement: Postgres SELECT validation
-On a Postgres profile, `run_select_query` SHALL accept one `SELECT` whose table references are `schema.table`. It SHALL reject other statement types, a second statement, `SELECT INTO`, and dangerous functions including `pg_sleep`, `pg_read_file`, `lo_import`, `lo_export`, and `dblink`. A semicolon that appears only inside a dollar-quoted string SHALL NOT count as a second statement.
+On a Postgres profile, `run_query` SHALL accept one `SELECT` whose table references are `schema.table`. It SHALL reject other statement types, a second statement, `SELECT INTO`, and dangerous functions including `pg_sleep`, `pg_read_file`, `lo_import`, `lo_export`, and `dblink`. A semicolon that appears only inside a dollar-quoted string SHALL NOT count as a second statement.
 
 #### Scenario: Dollar quote is one statement
 - **WHEN** the SQL contains a semicolon only inside a dollar-quoted string and is otherwise one qualified `SELECT`
@@ -63,15 +48,15 @@ On a Postgres profile, `run_select_query` SHALL accept one `SELECT` whose table 
 - **THEN** the call fails as an invalid parameter requiring `schema.table`
 
 ### Requirement: Postgres SELECT execution
-An accepted statement SHALL run inside `BEGIN READ ONLY` with `statement_timeout` taken from `MYSQL_QUERY_TIMEOUT_MS`. The preflight SHALL be `EXPLAIN (FORMAT JSON)` and SHALL NOT use `EXPLAIN ANALYZE`. A sequential scan or a plan whose estimated rows exceed `MYSQL_QUERY_MAX_EXPLAIN_ROWS` SHALL follow `MYSQL_QUERY_EXPLAIN_MODE`. The JSON envelope SHALL match MySQL `run_select_query`.
+An accepted statement SHALL run inside `BEGIN READ ONLY` with `statement_timeout` taken from the profile's `query_timeout_ms`. The preflight SHALL be `EXPLAIN (FORMAT JSON)` and SHALL NOT use `EXPLAIN ANALYZE`. A sequential scan or a plan whose estimated rows exceed `max_explain_rows` SHALL follow `explain_mode`. The JSON envelope SHALL match MySQL `run_query`.
 
 #### Scenario: Qualified select runs read-only
 - **WHEN** the SQL is `SELECT id FROM app.users` on a Postgres profile
 - **THEN** the server starts a read-only transaction, explains the plan as JSON, and runs the select
 
 ### Requirement: MySQL profiles stay on the MySQL path
-A profile whose dialect is `mysql` SHALL keep `SHOW DATABASES`, `SHOW TABLES`, `SHOW CREATE TABLE`, the MySQL parser, and MySQL `EXPLAIN` rows.
+A profile whose dialect is `mysql` SHALL use the MySQL driver, the MySQL parser, and MySQL `EXPLAIN` rows, and SHALL NOT open a Postgres pool.
 
 #### Scenario: MySQL profile beside a Postgres profile
 - **WHEN** one call uses a MySQL profile and another uses a Postgres profile
-- **THEN** the MySQL call still runs `SHOW` statements and does not open a Postgres pool
+- **THEN** the MySQL call uses the MySQL driver and does not open a Postgres pool

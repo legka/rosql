@@ -52,11 +52,11 @@ The build SHALL produce `dist/cli.cjs` as well as `dist/server.cjs`. Each file S
 - **THEN** the first stdout line is JSON and the response names `rosql-mcp`, with no `MODULE_NOT_FOUND` error
 
 #### Scenario: Copied CLI reaches MySQL
-- **WHEN** the copied CLI runs `show-databases` against a closed MySQL port
+- **WHEN** the copied CLI runs `list-schemas` against a closed MySQL port
 - **THEN** the failure is a connection error from the MySQL driver, not a missing module
 
 #### Scenario: Copied CLI reaches Postgres
-- **WHEN** the copied CLI runs `show-databases` with a Postgres profile against a closed Postgres port
+- **WHEN** the copied CLI runs `list-schemas` with a Postgres profile against a closed Postgres port
 - **THEN** the failure is a connection error from the Postgres driver, not a missing module
 
 #### Scenario: Both files are directly executable
