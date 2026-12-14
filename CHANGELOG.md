@@ -2,7 +2,7 @@
 
 Notable changes since 3.0.0. Releases before 3.0.0 are not listed.
 
-## [3.1.0] - Unreleased
+## [3.1.0] - 2026-12-14
 
 3.1 gives the tools, the commands, the arguments, and the limit keys one vocabulary: a **profile** is a configured database login, a **schema** is a MySQL database or a Postgres schema, and a **table** is always `schema.table`. Old names fail with an error and are not accepted as aliases. The README section "Upgrading to 3.1" has the full rename table.
 
